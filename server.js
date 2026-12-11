@@ -2238,11 +2238,19 @@ app.get('/api/videos', async (req, res) => {
 
   // Enrich videos with author's creator badge and strip private PII (emails, visitor IPs)
   const userMap = {};
-  (db.users || []).forEach(u => { if (u.id) userMap[u.id] = u; });
+  const userByNameMap = {};
+  (db.users || []).forEach(u => {
+    if (u.id) userMap[u.id] = u;
+    if (u.username) userByNameMap[u.username.trim().toLowerCase()] = u;
+  });
   list = list.map(v => {
-    const author = v.authorId ? userMap[v.authorId] : null;
+    const isGuestUpload = Boolean(v.isGuest || (v.authorId && String(v.authorId).startsWith('guest_')));
+    const author = !isGuestUpload
+      ? ((v.authorId ? userMap[v.authorId] : null) || (v.authorName ? userByNameMap[String(v.authorName).trim().toLowerCase()] : null))
+      : null;
     return {
       ...sanitizePublicVideo(v),
+      authorHasAccount: Boolean(author),
       creatorBadge: author?.creatorBadge || v.creatorBadge || null
     };
   });
@@ -2287,7 +2295,11 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
   video = resolveVideoThumbnail(video);
 
   // Enrich with creator badge and voter's existing rating (by user ID or session)
-  const author = video.authorId ? (db.users || []).find(u => u.id === video.authorId) : null;
+  const isGuestUpload = Boolean(video.isGuest || (video.authorId && String(video.authorId).startsWith('guest_')));
+  const author = !isGuestUpload
+    ? ((video.authorId ? (db.users || []).find(u => u.id === video.authorId) : null) ||
+       (video.authorName ? (db.users || []).find(u => u.username && u.username.trim().toLowerCase() === String(video.authorName).trim().toLowerCase()) : null))
+    : null;
   const rawSession = (req.query.sessionId || req.headers['x-voter-session'] || '').toString().trim().slice(0, 64);
   const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
   const voterKey = req.user ? ('u_' + req.user.id) : (rawSession ? ('s_' + rawSession) : ('ip_' + clientIp));
@@ -2308,6 +2320,7 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
   res.json({
     video: {
       ...sanitizePublicVideo(video),
+      authorHasAccount: Boolean(author),
       userRating,
       userLiked,
       creatorBadge: author?.creatorBadge || video.creatorBadge || null
@@ -3189,6 +3202,10 @@ app.post('/api/messages/send', authenticate, async (req, res) => {
 
   const mySenderName = req.user.username.trim();
   const targetUsername = recipientUsername.trim();
+  const recipientUser = (db.users || []).find(u => u.username && u.username.trim().toLowerCase() === targetUsername.toLowerCase());
+  if (!recipientUser) {
+    return res.status(400).json({ error: "Cet utilisateur n'a pas de compte membre (publication invitée) et ne peut pas recevoir de messages privés." });
+  }
   const isVip = req.user.isVip || req.user.role === 'admin' || (req.user.email && req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com');
 
   // Quota calculation: count messages sent by this user to this partner
@@ -3209,9 +3226,7 @@ app.post('/api/messages/send', authenticate, async (req, res) => {
 
   const myAvatar = req.user.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(mySenderName)}`;
 
-  // Find recipient avatar if registered
-  const recipientUser = db.users.find(u => u.username.toLowerCase() === targetUsername.toLowerCase());
-  const recipientAvatar = recipientUser ? recipientUser.avatar : `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(targetUsername)}`;
+  const recipientAvatar = recipientUser.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(targetUsername)}`;
 
   const newMsg = {
     id: 'msg_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7),

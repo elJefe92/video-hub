@@ -66,3 +66,11 @@ test('Video watermark revedeq.fr is embedded on player, video cards, and Bunny b
   assert.match(serverSrc, /app\.post\('\/api\/admin\/videos\/reencode-all',\s*requireAdmin/);
   assert.equal(fs.existsSync(path.join(ROOT, 'public/revedeq-watermark.png')), true);
 });
+
+test('Guest uploaders without account hide Message button and block DMs server-side', () => {
+  assert.match(serverSrc, /authorHasAccount:\s*Boolean\(author\)/);
+  assert.match(serverSrc, /const recipientUser = \(db\.users \|\| \[\]\)\.find\(/);
+  assert.match(serverSrc, /n'a pas de compte membre \(publication invitée\)/);
+  assert.match(appJsSrc, /const msgAuthorBtn = document\.getElementById\('modalMessageAuthorBtn'\)/);
+  assert.match(appJsSrc, /if \(hasAccount && !isSelf\)/);
+});

@@ -1949,20 +1949,49 @@ async function openVideoPlayerModal(videoId) {
   const viewsEl = document.getElementById('modalVideoViews');
   const regionEl = document.getElementById('modalVideoRegion');
 
+  const hasAccount = video.authorHasAccount !== undefined
+    ? Boolean(video.authorHasAccount)
+    : (!video.isGuest && !(video.authorId && String(video.authorId).startsWith('guest_')));
+  const isSelf = Boolean(AUTH && AUTH.user && (
+    (video.authorId && AUTH.user.id === video.authorId) ||
+    (video.authorName && AUTH.user.username && AUTH.user.username.toLowerCase() === video.authorName.toLowerCase())
+  ));
+
+  const msgAuthorBtn = document.getElementById('modalMessageAuthorBtn');
+  if (msgAuthorBtn) {
+    if (hasAccount && !isSelf) {
+      msgAuthorBtn.classList.remove('hidden');
+    } else {
+      msgAuthorBtn.classList.add('hidden');
+    }
+  }
+
   if (title) title.textContent = video.title || 'Vidéo sans titre';
   if (desc) desc.textContent = video.description || 'Aucune description fournie.';
   if (authorName) {
     authorName.textContent = video.authorName || 'Membre Rêve de Q';
-    authorName.style.cursor = 'pointer';
-    authorName.title = `Voir le profil de ${video.authorName}`;
-    authorName.onclick = () => openPublicUserProfile(video.authorId || video.authorName);
+    if (hasAccount) {
+      authorName.style.cursor = 'pointer';
+      authorName.title = `Voir le profil de ${video.authorName}`;
+      authorName.onclick = () => openPublicUserProfile(video.authorId || video.authorName);
+    } else {
+      authorName.style.cursor = 'default';
+      authorName.title = 'Publication invitée (sans compte)';
+      authorName.onclick = null;
+    }
   }
 
   if (authorAvatar) {
     authorAvatar.src = video.authorAvatar || ('https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(video.authorName || 'Rêve de Q'));
-    authorAvatar.style.cursor = 'pointer';
-    authorAvatar.title = `Voir le profil de ${video.authorName}`;
-    authorAvatar.onclick = () => openPublicUserProfile(video.authorId || video.authorName);
+    if (hasAccount) {
+      authorAvatar.style.cursor = 'pointer';
+      authorAvatar.title = `Voir le profil de ${video.authorName}`;
+      authorAvatar.onclick = () => openPublicUserProfile(video.authorId || video.authorName);
+    } else {
+      authorAvatar.style.cursor = 'default';
+      authorAvatar.title = 'Publication invitée (sans compte)';
+      authorAvatar.onclick = null;
+    }
   }
   
   const modalFavBtn = document.getElementById('modalFavBtn');
@@ -2738,6 +2767,13 @@ let chatPollingTimer = null;
 
 function openDirectMessageFromPlayingVideo() {
   if (!currentPlayingVideo) return;
+  const hasAccount = currentPlayingVideo.authorHasAccount !== undefined
+    ? Boolean(currentPlayingVideo.authorHasAccount)
+    : (!currentPlayingVideo.isGuest && !(currentPlayingVideo.authorId && String(currentPlayingVideo.authorId).startsWith('guest_')));
+  if (!hasAccount) {
+    showToast("Cet auteur a publié sans compte et ne peut pas recevoir de messages privés.");
+    return;
+  }
   const partnerName = currentPlayingVideo.authorName;
   const partnerAvatar = currentPlayingVideo.authorAvatar;
   closeVideoModal();
