@@ -3,6 +3,7 @@ Allow: /
 Allow: /video/
 Allow: /profil/
 Allow: /region/
+Allow: /ville/
 Allow: /categorie/
 Allow: /sitemap.xml
 Allow: /rss.xml

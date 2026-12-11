@@ -3501,7 +3501,7 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
   await syncDbToCloud(db);
 
   addLog('Validation Video', `Video "${video.title}" validee et publiee par Admin`);
-  pingIndexNow([`${SITE_URL}/video/${encodeURIComponent(video.id)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
+  pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
 
   const resolvedVideo = resolveVideoThumbnail(video);
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -3545,7 +3545,7 @@ app.post('/api/admin/videos/:id/toggle-daily', requireAdmin, async (req, res) =>
   await syncDbToCloud(db);
   addLog('Sélection du Jour', `Vidéo "${video.title}" ${video.isDailyFeatured ? 'marquée comme Vidéo du Jour ' : 'retirée de la sélection du jour'}`);
   if (video.status === 'approved') {
-    pingIndexNow([`${SITE_URL}/video/${encodeURIComponent(video.id)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
+    pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
   }
 
   res.json({
@@ -4783,8 +4783,9 @@ app.post('/api/admin/seo/indexnow', requireAdmin, async (req, res) => {
     `${SITE_URL}/upload`,
     `${SITE_URL}/faq`,
     ...SEO_REGIONS.map(r => `${SITE_URL}/region/${encodeURIComponent(r.slug)}`),
+    ...SEO_CITIES.map(c => `${SITE_URL}/ville/${encodeURIComponent(c.slug)}`),
     ...(db.categories || []).filter(c => !c.isSystem).map(c => `${SITE_URL}/categorie/${encodeURIComponent((c.id || '').toLowerCase().replace(/_/g, '-'))}`),
-    ...(db.videos || []).filter(v => v.status === 'approved').slice(0, 100).map(v => `${SITE_URL}/video/${encodeURIComponent(v.id)}`)
+    ...(db.videos || []).filter(v => v.status === 'approved').slice(0, 100).map(v => `${SITE_URL}${buildVideoPath(v)}`)
   ];
   pingIndexNow(urls);
   addLog('IndexNow SEO', `Soumission instantanée de ${urls.length} URLs vers Bing & Yandex.`);
@@ -4814,6 +4815,9 @@ ${topCats.map(c => `- ${c.name} : ${SITE_URL}/categorie/${encodeURIComponent((c.
 ## Vidéos Amateurs par Région (France & Outre-Mer)
 ${SEO_REGIONS.map(r => `- ${r.name} (${r.cities}) : ${SITE_URL}/region/${r.slug}`).join('\n')}
 
+## Vidéos Amateurs par Grande Ville (France)
+${SEO_CITIES.map(c => `- ${c.name} (${c.dept}, ${c.regionName}) : ${SITE_URL}/ville/${c.slug}`).join('\n')}
+
 ## Conformité Légale & Modération
 - Plateforme strictement réservée aux adultes (18+) avec avertissement légal à l'entrée.
 - Tolérance zéro contre tout contenu illégal (signalement PHAROS & NCMEC, retrait sous 24h via support@revedeq.fr).
@@ -4837,6 +4841,27 @@ function escapeHtmlServer(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function buildVideoSlug(video) {
+  if (!video) return '';
+  const raw = [video.title, video.region].filter(Boolean).join(' ');
+  return String(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70)
+    .replace(/-+$/g, '');
+}
+
+function buildVideoPath(video) {
+  if (!video || !video.id) return '/';
+  const slug = buildVideoSlug(video);
+  return slug
+    ? `/video/${encodeURIComponent(video.id)}/${slug}`
+    : `/video/${encodeURIComponent(video.id)}`;
 }
 
 // Dedicated SEO Regional Directory (France & Outre-mer)
@@ -4966,6 +4991,39 @@ app.get('/api/seo/regions', (req, res) => {
   res.json({ regions: SEO_REGIONS });
 });
 
+// Top 25 French Cities SEO Directory
+const SEO_CITIES = [
+  { slug: 'paris', name: 'Paris', dept: '75', regionSlug: 'ile-de-france', regionName: 'Île-de-France', seoTitle: 'Vidéos Porno Amateur Paris (75) - Sexe & Sextape Réelle (18+) | Rêve de Q', seoDescription: 'Regardez les meilleures vidéos porno amateur et sextapes réelles tournées à Paris (75) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'lyon', name: 'Lyon', dept: '69', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes', seoTitle: 'Vidéos Porno Amateur Lyon (69) - Sexe & Baise Réelle (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur, plans cul et sexe réel à Lyon (69) en streaming gratuit et sans inscription sur Rêve de Q.' },
+  { slug: 'marseille', name: 'Marseille', dept: '13', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur", seoTitle: 'Vidéos Porno Amateur Marseille (13) - Sexe Réel & Sextape (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur et baise réelle à Marseille (13) en streaming HD gratuit sur Rêve de Q.' },
+  { slug: 'toulouse', name: 'Toulouse', dept: '31', regionSlug: 'occitanie', regionName: 'Occitanie', seoTitle: 'Vidéos Porno Amateur Toulouse (31) - Sexe Amateur Gratuit (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes françaises filmées à Toulouse (31) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'nice', name: 'Nice', dept: '06', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur", seoTitle: 'Vidéos Porno Amateur Nice (06) - Sexe & Sextape Côte d\'Azur (18+) | Rêve de Q', seoDescription: 'Regardez les vidéos porno amateur de Nice (06) et de la Côte d\'Azur gratuitement et sans inscription sur Rêve de Q.' },
+  { slug: 'nantes', name: 'Nantes', dept: '44', regionSlug: 'pays-de-la-loire', regionName: 'Pays de la Loire', seoTitle: 'Vidéos Porno Amateur Nantes (44) - Sexe Réel Gratuit (18+) | Rêve de Q', seoDescription: 'Sélection de vidéos porno amateur et sexe réel à Nantes (44) en streaming HD gratuit sur Rêve de Q.' },
+  { slug: 'montpellier', name: 'Montpellier', dept: '34', regionSlug: 'occitanie', regionName: 'Occitanie', seoTitle: 'Vidéos Porno Amateur Montpellier (34) - Sexe & Sextape (18+) | Rêve de Q', seoDescription: 'Vidéos X amateurs et plans cul réels à Montpellier (34) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'strasbourg', name: 'Strasbourg', dept: '67', regionSlug: 'grand-est', regionName: 'Grand Est', seoTitle: 'Vidéos Porno Amateur Strasbourg (67) - Sexe Amateur Alsace (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur et sextapes à Strasbourg (67) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'bordeaux', name: 'Bordeaux', dept: '33', regionSlug: 'nouvelle-aquitaine', regionName: 'Nouvelle-Aquitaine', seoTitle: 'Vidéos Porno Amateur Bordeaux (33) - Sexe & Sextape Réelle (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et baise réelle à Bordeaux (33) en streaming HD 100% gratuit sur Rêve de Q.' },
+  { slug: 'lille', name: 'Lille', dept: '59', regionSlug: 'hauts-de-france', regionName: 'Hauts-de-France', seoTitle: 'Vidéos Porno Amateur Lille (59) - Sexe Amateur du Nord (18+) | Rêve de Q', seoDescription: 'Regardez les vidéos porno amateur de Lille (59) et du Nord gratuitement et sans inscription sur Rêve de Q.' },
+  { slug: 'rennes', name: 'Rennes', dept: '35', regionSlug: 'bretagne', regionName: 'Bretagne', seoTitle: 'Vidéos Porno Amateur Rennes (35) - Sexe Amateur Bretagne (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes réelles à Rennes (35) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'reims', name: 'Reims', dept: '51', regionSlug: 'grand-est', regionName: 'Grand Est', seoTitle: 'Vidéos Porno Amateur Reims (51) - Sexe Réel Gratuit (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur filmées à Reims (51) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'toulon', name: 'Toulon', dept: '83', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur", seoTitle: 'Vidéos Porno Amateur Toulon (83) - Sexe Amateur Var (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes à Toulon (83) dans le Var, streaming HD gratuit sur Rêve de Q.' },
+  { slug: 'saint-etienne', name: 'Saint-Étienne', dept: '42', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes', seoTitle: 'Vidéos Porno Amateur Saint-Étienne (42) - Sexe Réel (18+) | Rêve de Q', seoDescription: 'Regardez les vidéos porno amateur de Saint-Étienne (42) gratuitement et sans inscription sur Rêve de Q.' },
+  { slug: 'le-havre', name: 'Le Havre', dept: '76', regionSlug: 'normandie', regionName: 'Normandie', seoTitle: 'Vidéos Porno Amateur Le Havre (76) - Sexe Normandie (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes réelles au Havre (76) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'grenoble', name: 'Grenoble', dept: '38', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes', seoTitle: 'Vidéos Porno Amateur Grenoble (38) - Sexe Réel Isère (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur et baise réelle à Grenoble (38) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'dijon', name: 'Dijon', dept: '21', regionSlug: 'bourgogne-franche-comte', regionName: 'Bourgogne-Franche-Comté', seoTitle: 'Vidéos Porno Amateur Dijon (21) - Sexe Amateur Bourgogne (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes à Dijon (21) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'angers', name: 'Angers', dept: '49', regionSlug: 'pays-de-la-loire', regionName: 'Pays de la Loire', seoTitle: 'Vidéos Porno Amateur Angers (49) - Sexe Réel Gratuit (18+) | Rêve de Q', seoDescription: 'Regardez les vidéos porno amateur d\'Angers (49) en streaming gratuit sans inscription sur Rêve de Q.' },
+  { slug: 'nimes', name: 'Nîmes', dept: '30', regionSlug: 'occitanie', regionName: 'Occitanie', seoTitle: 'Vidéos Porno Amateur Nîmes (30) - Sexe Amateur Gard (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes réelles à Nîmes (30) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'villeurbanne', name: 'Villeurbanne', dept: '69', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes', seoTitle: 'Vidéos Porno Amateur Villeurbanne (69) - Sexe Réel (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur à Villeurbanne (69) en streaming HD gratuit sur Rêve de Q.' },
+  { slug: 'clermont-ferrand', name: 'Clermont-Ferrand', dept: '63', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes', seoTitle: 'Vidéos Porno Amateur Clermont-Ferrand (63) - Sexe Auvergne (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et baise réelle à Clermont-Ferrand (63) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'aix-en-provence', name: 'Aix-en-Provence', dept: '13', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur", seoTitle: 'Vidéos Porno Amateur Aix-en-Provence (13) - Sexe Réel (18+) | Rêve de Q', seoDescription: 'Regardez les vidéos porno amateur d\'Aix-en-Provence (13) gratuitement sur Rêve de Q.' },
+  { slug: 'brest', name: 'Brest', dept: '29', regionSlug: 'bretagne', regionName: 'Bretagne', seoTitle: 'Vidéos Porno Amateur Brest (29) - Sexe Amateur Finistère (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes réelles à Brest (29) en streaming gratuit sur Rêve de Q.' },
+  { slug: 'tours', name: 'Tours', dept: '37', regionSlug: 'centre-val-de-loire', regionName: 'Centre-Val de Loire', seoTitle: 'Vidéos Porno Amateur Tours (37) - Sexe Réel Indre-et-Loire (18+) | Rêve de Q', seoDescription: 'Découvrez les vidéos porno amateur à Tours (37) en streaming 100% gratuit sur Rêve de Q.' },
+  { slug: 'amiens', name: 'Amiens', dept: '80', regionSlug: 'hauts-de-france', regionName: 'Hauts-de-France', seoTitle: 'Vidéos Porno Amateur Amiens (80) - Sexe Amateur Somme (18+) | Rêve de Q', seoDescription: 'Vidéos porno amateur et sextapes réelles à Amiens (80) en streaming gratuit sur Rêve de Q.' }
+];
+
+app.get('/api/seo/cities', (req, res) => {
+  res.json({ cities: SEO_CITIES });
+});
+
 // Dynamic Server-Side SEO & Open Graph Injection + SSR Video Catalog
 async function renderSeoPage(req, res) {
   const indexHtmlPath = path.join(__dirname, 'public', 'index.html');
@@ -4988,6 +5046,7 @@ async function renderSeoPage(req, res) {
     let ssrVideos = approvedVideos.slice(0, 24);
     let activeRegionObj = null;
     let activeCatObj = null;
+    let activeCityObj = null;
 
     // 1. Video detection (/video/:id or /?video=:id)
     let videoId = null;
@@ -5002,7 +5061,7 @@ async function renderSeoPage(req, res) {
       if (video) {
         title = `${video.title || 'Vidéo Porno'} - Porno Amateur 100% Gratuit | Rêve de Q`;
         description = (video.description || `Regardez la vidéo porno "${video.title}" en streaming amateur 100% gratuit sur Rêve de Q.`).substring(0, 160);
-        canonical = `${siteUrl}/video/${encodeURIComponent(video.id)}`;
+        canonical = `${siteUrl}${buildVideoPath(video)}`;
         ogImage = video.thumbnail || ogImage;
 
         const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '789547').trim();
@@ -5114,6 +5173,44 @@ async function renderSeoPage(req, res) {
         ssrH1 = `Vidéos Porno Amateur & Sexe Réel ${region.name} | Rêve de Q`;
         ssrVideos = approvedVideos.filter(v => v.region && v.region.toLowerCase() === region.name.toLowerCase()).slice(0, 24);
       }
+    } else if (req.path.startsWith('/ville/') || req.path.startsWith('/villes/')) {
+      const slug = decodeURIComponent(req.path.split('/')[2] || '').toLowerCase().replace(/_/g, '-');
+      const city = SEO_CITIES.find(c => c.slug === slug);
+      if (city) {
+        title = city.seoTitle;
+        description = city.seoDescription;
+        canonical = `${siteUrl}/ville/${encodeURIComponent(city.slug)}`;
+        const citySchema = {
+          '@context': 'https://schema.org',
+          '@graph': [
+            {
+              '@type': 'CollectionPage',
+              'name': `Vidéos Porno Amateur ${city.name} (${city.dept})`,
+              'description': description,
+              'url': canonical,
+              'spatialCoverage': { '@type': 'City', 'name': `${city.name}, France` }
+            },
+            {
+              '@type': 'BreadcrumbList',
+              'itemListElement': [
+                { '@type': 'ListItem', 'position': 1, 'name': 'Accueil', 'item': `${siteUrl}/` },
+                { '@type': 'ListItem', 'position': 2, 'name': city.regionName, 'item': `${siteUrl}/region/${encodeURIComponent(city.regionSlug)}` },
+                { '@type': 'ListItem', 'position': 3, 'name': city.name, 'item': canonical }
+              ]
+            }
+          ]
+        };
+        extraSchema = `<script type="application/ld+json">${JSON.stringify(citySchema)}</script>`;
+        activeCityObj = city;
+        ssrH1 = `Vidéos Porno Amateur & Sexe Réel à ${city.name} (${city.dept}) | Rêve de Q`;
+        const cityNameLower = city.name.toLowerCase();
+        const regionLower = city.regionName.toLowerCase();
+        const cityMatches = approvedVideos.filter(v =>
+          `${v.title || ''} ${v.description || ''}`.toLowerCase().includes(cityNameLower) ||
+          (v.region && v.region.toLowerCase() === regionLower)
+        );
+        ssrVideos = (cityMatches.length > 0 ? cityMatches : approvedVideos).slice(0, 24);
+      }
     } else if (req.path === '/vip' || req.path === '/abonnement') {
       title = 'Abonnement Club VIP Privé - Contenus Exclusifs | Rêve de Q';
       description = 'Rejoignez le Club VIP Rêve de Q (9,99€ / mois) : accès illimité aux vidéos exclusives, messagerie illimitée et facturation 100% discrète.';
@@ -5151,7 +5248,7 @@ async function renderSeoPage(req, res) {
             'itemListElement': approvedVideos.slice(0, 20).map((v, idx) => ({
               '@type': 'ListItem',
               'position': idx + 1,
-              'url': `${siteUrl}/video/${encodeURIComponent(v.id)}`,
+              'url': `${siteUrl}${buildVideoPath(v)}`,
               'name': v.title || 'Vidéo Porno Amateur'
             }))
           },
@@ -5204,7 +5301,7 @@ async function renderSeoPage(req, res) {
       const safeRegion = escapeHtmlServer(v.region || 'France');
       const safeAuthor = escapeHtmlServer(v.authorName || 'Créateur');
       const safeThumb = escapeHtmlServer(v.thumbnail || `${siteUrl}/revedeq-banner.png`);
-      const videoHref = `/video/${encodeURIComponent(v.id)}`;
+      const videoHref = buildVideoPath(v);
       return `<article class="video-card ssr-card"><a href="${videoHref}" style="text-decoration:none;color:inherit;display:block;"><div class="video-thumbnail-wrap"><img class="video-thumbnail" src="${safeThumb}" alt="${safeTitle} - Porno amateur ${safeRegion}" loading="lazy"></div><div class="video-card-body"><h3 class="video-card-title">${safeTitle}</h3><div class="video-card-creator-row"><span>${safeAuthor}</span> · <span>${safeRegion}</span></div></div></a></article>`;
     }).join('\n');
 
@@ -5212,13 +5309,17 @@ async function renderSeoPage(req, res) {
       html = html.replace('<!-- Dynamic Video Cards injected via JS -->', ssrCardsHtml);
     }
 
-    if (activeRegionObj || activeCatObj) {
-      const editorialTitle = activeRegionObj
-        ? `Porno Amateur & Vidéos Sexe ${activeRegionObj.name}`
-        : `Vidéos Porno ${activeCatObj.name} Amateur Gratuit`;
-      const editorialText = activeRegionObj
-        ? `Découvrez les vidéos porno amateur et sextapes réelles tournées en ${activeRegionObj.name} (${activeRegionObj.cities}). Streaming HD gratuit et sans inscription sur Rêve de Q.`
-        : `Explorez notre sélection de vidéos sexe et porno amateur dans la catégorie ${activeCatObj.name} en streaming HD 100% gratuit sur Rêve de Q.`;
+    if (activeCityObj || activeRegionObj || activeCatObj) {
+      const editorialTitle = activeCityObj
+        ? `Porno Amateur & Vidéos Sexe à ${activeCityObj.name} (${activeCityObj.dept})`
+        : (activeRegionObj
+          ? `Porno Amateur & Vidéos Sexe ${activeRegionObj.name}`
+          : `Vidéos Porno ${activeCatObj.name} Amateur Gratuit`);
+      const editorialText = activeCityObj
+        ? `Découvrez les vidéos porno amateur, sextapes et plans cul réels à ${activeCityObj.name} (${activeCityObj.dept}) en région ${activeCityObj.regionName}. Streaming HD gratuit et sans inscription sur Rêve de Q.`
+        : (activeRegionObj
+          ? `Découvrez les vidéos porno amateur et sextapes réelles tournées en ${activeRegionObj.name} (${activeRegionObj.cities}). Streaming HD gratuit et sans inscription sur Rêve de Q.`
+          : `Explorez notre sélection de vidéos sexe et porno amateur dans la catégorie ${activeCatObj.name} en streaming HD 100% gratuit sur Rêve de Q.`);
       html = html.replace(
         '<div id="seoRegionCatBanner" class="seo-editorial-banner hidden"></div>',
         `<div id="seoRegionCatBanner" class="seo-editorial-banner"><h2>${escapeHtmlServer(editorialTitle)}</h2><p>${escapeHtmlServer(editorialText)}</p></div>`
@@ -5287,7 +5388,7 @@ app.get('/sitemap.xml', async (req, res) => {
 
     const cleanTitle = escapeHtmlServer(v.title || 'Vidéo Porno Amateur Rêve de Q');
     const cleanDesc = escapeHtmlServer((v.description || v.title || 'Vidéo porno amateur streaming 100% gratuit sur Rêve de Q.').substring(0, 1000));
-    const pageUrl = `${siteUrl}/video/${encodeURIComponent(v.id)}`;
+    const pageUrl = `${siteUrl}${buildVideoPath(v)}`;
     const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '789547').trim();
 
     // Player embed URL (must be distinct from the HTML landing page URL)
@@ -5347,6 +5448,12 @@ app.get('/sitemap.xml', async (req, res) => {
     changefreq: 'daily'
   }));
 
+  const cityUrls = SEO_CITIES.map(c => ({
+    loc: `${siteUrl}/ville/${encodeURIComponent(c.slug)}`,
+    priority: '0.85',
+    changefreq: 'daily'
+  }));
+
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
@@ -5357,6 +5464,12 @@ ${staticUrls.map(u => `  <url>
     <priority>${u.priority}</priority>
   </url>`).join('\n')}
 ${regionUrls.map(u => `  <url>
+    <loc>${u.loc}</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>${u.changefreq}</changefreq>
+    <priority>${u.priority}</priority>
+  </url>`).join('\n')}
+${cityUrls.map(u => `  <url>
     <loc>${u.loc}</loc>
     <lastmod>${today}</lastmod>
     <changefreq>${u.changefreq}</changefreq>
@@ -5388,7 +5501,7 @@ app.get('/rss.xml', async (req, res) => {
     .slice(0, 50);
 
   const itemsXml = approved.map(v => {
-    const link = `${siteUrl}/video/${encodeURIComponent(v.id)}`;
+    const link = `${siteUrl}${buildVideoPath(v)}`;
     const pubDate = new Date(v.publishedAt || v.createdAt || Date.now()).toUTCString();
     const title = escapeHtmlServer(v.title || 'Vidéo Porno Amateur Rêve de Q');
     const region = escapeHtmlServer(v.region || 'France');
@@ -5444,10 +5557,13 @@ app.get([
   '/faq',
   '/admin',
   '/video/:id',
+  '/video/:id/:slug',
   '/categorie/:slug',
   '/categories/:slug',
   '/region/:slug',
   '/regions/:slug',
+  '/ville/:slug',
+  '/villes/:slug',
   '/contact',
   '/mentions-legales',
   '/cgu',

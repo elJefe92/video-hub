@@ -236,6 +236,13 @@ function handleUrlHash() {
     return;
   }
 
+  // 7c. /ville/:slug or /villes/:slug (25 Major French Cities SEO Pages)
+  if ((pathParts[0] === 'ville' || pathParts[0] === 'villes') && pathParts[1]) {
+    const citySlug = decodeURIComponent(pathParts[1]).toLowerCase().replace(/_/g, '-');
+    navigateToCity(citySlug, false);
+    return;
+  }
+
   // 8. /profil or /compte or /connexion
   if (pathParts[0] === 'profil' || pathParts[0] === 'compte' || pathParts[0] === 'connexion') {
     if (pathParts[1]) {
@@ -1900,6 +1907,29 @@ function buildIosFullscreenWatermarkCues(player) {
   } catch (e) {}
 }
 
+function buildVideoSlug(video) {
+  if (!video) return '';
+  const raw = [video.title, video.region].filter(Boolean).join(' ');
+  return String(raw)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70)
+    .replace(/-+$/g, '');
+}
+window.buildVideoSlug = buildVideoSlug;
+
+function buildVideoPath(video) {
+  if (!video || !video.id) return '/';
+  const slug = buildVideoSlug(video);
+  return slug
+    ? `/video/${encodeURIComponent(video.id)}/${slug}`
+    : `/video/${encodeURIComponent(video.id)}`;
+}
+window.buildVideoPath = buildVideoPath;
+
 function syncVideoWatermarkWithPlayer(player) {
   const overlay = document.getElementById('videoWatermarkOverlay');
   if (!overlay || !player) return;
@@ -1993,8 +2023,8 @@ async function openVideoPlayerModal(videoId) {
   // Switch to dedicated watch page tab
   switchTab('watch');
 
-  // Update browser URL to /video/:id
-  const targetPath = `/video/${encodeURIComponent(video.id)}`;
+  // Update browser URL to /video/:id/:slug
+  const targetPath = buildVideoPath(video);
   if (window.location.pathname !== targetPath) {
     window.history.pushState({ videoId: video.id }, '', targetPath);
   }
@@ -3425,7 +3455,7 @@ function shareCurrentVideo() {
   if (!currentPlayingVideo) return;
   const video = currentPlayingVideo;
   const origin = window.location.origin;
-  const shareUrl = `${origin}/video/${encodeURIComponent(video.id)}`;
+  const shareUrl = `${origin}${buildVideoPath(video)}`;
   const title = encodeURIComponent(video.title || 'Vidéo exclusive sur Rêve de Q');
   const urlEnc = encodeURIComponent(shareUrl);
   const text = encodeURIComponent(`Regardez "${video.title || 'cette vidéo'}" sur Rêve de Q (18+)`);
@@ -3497,7 +3527,7 @@ function sendVideoViaDirectMessage() {
     switchTab('profil');
     return;
   }
-  const shareLink = `${window.location.origin}/video/${video.id}`;
+  const shareLink = `${window.location.origin}${buildVideoPath(video)}`;
   switchTab('messages');
   setTimeout(() => {
     const input = document.getElementById('chatMessageInput');
@@ -7440,6 +7470,70 @@ function navigateToRegionByName(regionName) {
   }
 }
 window.navigateToRegionByName = navigateToRegionByName;
+
+const SEO_CITIES_CLIENT = [
+  { slug: 'paris', name: 'Paris', dept: '75', regionSlug: 'ile-de-france', regionName: 'Île-de-France' },
+  { slug: 'lyon', name: 'Lyon', dept: '69', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes' },
+  { slug: 'marseille', name: 'Marseille', dept: '13', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur" },
+  { slug: 'toulouse', name: 'Toulouse', dept: '31', regionSlug: 'occitanie', regionName: 'Occitanie' },
+  { slug: 'nice', name: 'Nice', dept: '06', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur" },
+  { slug: 'nantes', name: 'Nantes', dept: '44', regionSlug: 'pays-de-la-loire', regionName: 'Pays de la Loire' },
+  { slug: 'montpellier', name: 'Montpellier', dept: '34', regionSlug: 'occitanie', regionName: 'Occitanie' },
+  { slug: 'strasbourg', name: 'Strasbourg', dept: '67', regionSlug: 'grand-est', regionName: 'Grand Est' },
+  { slug: 'bordeaux', name: 'Bordeaux', dept: '33', regionSlug: 'nouvelle-aquitaine', regionName: 'Nouvelle-Aquitaine' },
+  { slug: 'lille', name: 'Lille', dept: '59', regionSlug: 'hauts-de-france', regionName: 'Hauts-de-France' },
+  { slug: 'rennes', name: 'Rennes', dept: '35', regionSlug: 'bretagne', regionName: 'Bretagne' },
+  { slug: 'reims', name: 'Reims', dept: '51', regionSlug: 'grand-est', regionName: 'Grand Est' },
+  { slug: 'toulon', name: 'Toulon', dept: '83', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur" },
+  { slug: 'saint-etienne', name: 'Saint-Étienne', dept: '42', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes' },
+  { slug: 'le-havre', name: 'Le Havre', dept: '76', regionSlug: 'normandie', regionName: 'Normandie' },
+  { slug: 'grenoble', name: 'Grenoble', dept: '38', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes' },
+  { slug: 'dijon', name: 'Dijon', dept: '21', regionSlug: 'bourgogne-franche-comte', regionName: 'Bourgogne-Franche-Comté' },
+  { slug: 'angers', name: 'Angers', dept: '49', regionSlug: 'pays-de-la-loire', regionName: 'Pays de la Loire' },
+  { slug: 'nimes', name: 'Nîmes', dept: '30', regionSlug: 'occitanie', regionName: 'Occitanie' },
+  { slug: 'villeurbanne', name: 'Villeurbanne', dept: '69', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes' },
+  { slug: 'clermont-ferrand', name: 'Clermont-Ferrand', dept: '63', regionSlug: 'auvergne-rhone-alpes', regionName: 'Auvergne-Rhône-Alpes' },
+  { slug: 'aix-en-provence', name: 'Aix-en-Provence', dept: '13', regionSlug: 'provence-alpes-cote-dazur', regionName: "Provence-Alpes-Côte d'Azur" },
+  { slug: 'brest', name: 'Brest', dept: '29', regionSlug: 'bretagne', regionName: 'Bretagne' },
+  { slug: 'tours', name: 'Tours', dept: '37', regionSlug: 'centre-val-de-loire', regionName: 'Centre-Val de Loire' },
+  { slug: 'amiens', name: 'Amiens', dept: '80', regionSlug: 'hauts-de-france', regionName: 'Hauts-de-France' }
+];
+
+function navigateToCity(slug, pushUrl = true) {
+  const cleanSlug = (slug || '').toLowerCase().replace(/_/g, '-');
+  const city = SEO_CITIES_CLIENT.find(c => c.slug === cleanSlug);
+  if (!city) {
+    switchTab('accueil', pushUrl);
+    return;
+  }
+
+  switchTab('accueil', false);
+  activeCategory = 'all';
+
+  const regSelect = document.getElementById('filterRegion');
+  if (regSelect) {
+    const matchOpt = Array.from(regSelect.options).find(opt =>
+      normalizeSearchText(opt.value) === normalizeSearchText(city.regionName)
+    );
+    regSelect.value = matchOpt ? matchOpt.value : '';
+  }
+
+  if (pushUrl) {
+    window.history.pushState({ city: city.slug }, '', `/ville/${encodeURIComponent(city.slug)}`);
+  }
+  document.title = `Vidéos Porno Amateur ${city.name} (${city.dept}) - Sexe Réel (18+) | Rêve de Q`;
+
+  renderSeoBanner({
+    badge: `VILLE DE FRANCE (${city.dept})`,
+    title: `Vidéos Porno Amateur à ${city.name} (${city.dept})`,
+    description: `Découvrez les vidéos de sexe amateur, sextapes et plans cul réels à ${city.name} en région ${city.regionName}, en streaming 100% gratuit sur Rêve de Q.`,
+    cities: `${city.name} • ${city.regionName}`
+  });
+
+  loadVideos('all');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+window.navigateToCity = navigateToCity;
 
 // ==================== A3: ANIMATED HOVER PREVIEW (BUNNY WEBP) ====================
 function getBunnyPreviewUrl(v, thumbSrc) {

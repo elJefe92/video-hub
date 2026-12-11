@@ -93,3 +93,16 @@ test('SEO & GEO optimization: SSR video catalog, FAQPage/ItemList schema, IndexN
   assert.match(serverSrc, /app\.get\('\/rss\.xml'/);
   assert.match(serverSrc, /app\.get\('\/llms\.txt'/);
 });
+
+test('SEO Slugs & 25 French City Pages: keyword video URLs and /ville/:slug directory are wired end-to-end', () => {
+  assert.match(serverSrc, /function buildVideoSlug\(/);
+  assert.match(serverSrc, /function buildVideoPath\(/);
+  assert.match(serverSrc, /'\/video\/:id\/:slug'/);
+  assert.match(serverSrc, /const SEO_CITIES\s*=\s*\[/);
+  assert.match(serverSrc, /'\/ville\/:slug'/);
+  assert.match(serverSrc, /const cityUrls = SEO_CITIES\.map/);
+  assert.match(indexHtmlSrc, /footer-cities-seo/);
+  assert.match(indexHtmlSrc, /href="\/ville\/paris"/);
+  assert.match(appJsSrc, /function buildVideoPath\(/);
+  assert.match(appJsSrc, /function navigateToCity\(/);
+});
