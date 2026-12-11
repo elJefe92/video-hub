@@ -3471,6 +3471,7 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
   await syncDbToCloud(db);
 
   addLog('Validation Video', `Video "${video.title}" validee et publiee par Admin`);
+  pingIndexNow([`${SITE_URL}/video/${encodeURIComponent(video.id)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
 
   const resolvedVideo = resolveVideoThumbnail(video);
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -3513,6 +3514,9 @@ app.post('/api/admin/videos/:id/toggle-daily', requireAdmin, async (req, res) =>
   saveDb(db);
   await syncDbToCloud(db);
   addLog('Sélection du Jour', `Vidéo "${video.title}" ${video.isDailyFeatured ? 'marquée comme Vidéo du Jour ' : 'retirée de la sélection du jour'}`);
+  if (video.status === 'approved') {
+    pingIndexNow([`${SITE_URL}/video/${encodeURIComponent(video.id)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
+  }
 
   res.json({
     message: video.isDailyFeatured 
@@ -4710,6 +4714,85 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
+// ---------------- INDEXNOW & DYNAMIC LLMS.TXT (SEO / GEO) ----------------
+const INDEXNOW_KEY = (process.env.INDEXNOW_KEY || 'revedeq2026indexnow8f4a9c1b7e3d').trim();
+
+app.get(`/${INDEXNOW_KEY}.txt`, (req, res) => {
+  res.set('Content-Type', 'text/plain; charset=utf-8');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.send(INDEXNOW_KEY);
+});
+
+function pingIndexNow(urlList) {
+  try {
+    const cleanUrls = (Array.isArray(urlList) ? urlList : []).filter(Boolean).slice(0, 500);
+    if (cleanUrls.length === 0) return;
+    const host = new URL(SITE_URL).hostname;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    fetch('https://api.indexnow.org/indexnow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({
+        host,
+        key: INDEXNOW_KEY,
+        keyLocation: `${SITE_URL}/${INDEXNOW_KEY}.txt`,
+        urlList: cleanUrls
+      }),
+      signal: controller.signal
+    }).catch(() => {}).finally(() => clearTimeout(timer));
+  } catch (e) {}
+}
+
+app.post('/api/admin/seo/indexnow', requireAdmin, async (req, res) => {
+  await syncDbFromCloud(true).catch(() => {});
+  const db = loadDb();
+  const urls = [
+    SITE_URL,
+    `${SITE_URL}/categories`,
+    `${SITE_URL}/upload`,
+    `${SITE_URL}/faq`,
+    ...SEO_REGIONS.map(r => `${SITE_URL}/region/${encodeURIComponent(r.slug)}`),
+    ...(db.categories || []).filter(c => !c.isSystem).map(c => `${SITE_URL}/categorie/${encodeURIComponent((c.id || '').toLowerCase().replace(/_/g, '-'))}`),
+    ...(db.videos || []).filter(v => v.status === 'approved').slice(0, 100).map(v => `${SITE_URL}/video/${encodeURIComponent(v.id)}`)
+  ];
+  pingIndexNow(urls);
+  addLog('IndexNow SEO', `Soumission instantanée de ${urls.length} URLs vers Bing & Yandex.`);
+  res.json({ success: true, submitted: urls.length, message: `${urls.length} URLs soumises à IndexNow (Bing, Yandex, DuckDuckGo).` });
+});
+
+app.get('/llms.txt', async (req, res) => {
+  await syncDbFromCloud().catch(() => {});
+  const db = loadDb();
+  const approvedCount = (db.videos || []).filter(v => v.status === 'approved').length;
+  const topCats = (db.categories || []).filter(c => !c.isSystem && c.status !== 'pending').slice(0, 25);
+  const txt = `# Rêve de Q (revedeq.fr) - Plateforme Française de Vidéos Porno Amateur & Sexe Réel (18+)
+
+> Rêve de Q (${SITE_URL}) est une plateforme communautaire française de streaming et de partage de vidéos pour adultes (porno amateur français, sexe réel, sextapes gratuites) classées par région et par catégorie, réservée exclusivement aux adultes consentants (18+).
+
+## Chiffres & Positionnement
+- **Nom officiel** : Rêve de Q (revedeq.fr)
+- **URL** : ${SITE_URL}
+- **Vidéos en ligne** : ${approvedCount} vidéos porno amateur françaises gratuites
+- **Dépôt créateur** : Gratuit et 100% anonyme, sans inscription obligatoire, validation en moins de 72h
+- **Flux RSS** : ${SITE_URL}/rss.xml
+- **Sitemap Vidéo** : ${SITE_URL}/sitemap.xml
+
+## Catégories Populaires (Porno Amateur & Sexe Français)
+${topCats.map(c => `- ${c.name} : ${SITE_URL}/categorie/${encodeURIComponent((c.id || '').toLowerCase().replace(/_/g, '-'))}`).join('\n')}
+
+## Vidéos Amateurs par Région (France & Outre-Mer)
+${SEO_REGIONS.map(r => `- ${r.name} (${r.cities}) : ${SITE_URL}/region/${r.slug}`).join('\n')}
+
+## Conformité Légale & Modération
+- Plateforme strictement réservée aux adultes (18+) avec avertissement légal à l'entrée.
+- Tolérance zéro contre tout contenu illégal (signalement PHAROS & NCMEC, retrait sous 24h via support@revedeq.fr).
+`;
+  res.set('Content-Type', 'text/plain; charset=utf-8');
+  res.set('Cache-Control', 'public, max-age=1800');
+  res.send(txt);
+});
+
 // Serve frontend static files
 app.use(express.static(path.join(__dirname, 'public'), {
   maxAge: 0,
@@ -4853,19 +4936,28 @@ app.get('/api/seo/regions', (req, res) => {
   res.json({ regions: SEO_REGIONS });
 });
 
-// Dynamic Server-Side SEO & Open Graph Injection
-function renderSeoPage(req, res) {
+// Dynamic Server-Side SEO & Open Graph Injection + SSR Video Catalog
+async function renderSeoPage(req, res) {
   const indexHtmlPath = path.join(__dirname, 'public', 'index.html');
   try {
+    await syncDbFromCloud().catch(() => {});
     let html = fs.readFileSync(indexHtmlPath, 'utf8');
     const siteUrl = SITE_URL;
     const db = loadDb();
+    const approvedVideos = (db.videos || [])
+      .filter(v => v.status === 'approved')
+      .map(v => resolveVideoThumbnail(v))
+      .sort((a, b) => new Date(b.publishedAt || b.createdAt || 0) - new Date(a.publishedAt || a.createdAt || 0));
 
     let title = 'Prono Amateur Gratuit & Vidéos Porno Françaises - Rêve de Q | Sexe & Baise Réelle (18+)';
     let description = 'Regardez les meilleures vidéos de prono amateur, sexe réel et baise française 100% gratuites sur Rêve de Q (revedeq.fr). Streaming porno gratuit, sextape et vidéos X exclusives sans inscription.';
     let canonical = `${siteUrl}${req.path === '/' ? '' : req.path}`;
     let ogImage = `${siteUrl}/revedeq-banner.png`;
     let extraSchema = '';
+    let ssrH1 = 'Rêve de Q - Vidéos Porno Amateur & Sexe Réel Gratuit en France';
+    let ssrVideos = approvedVideos.slice(0, 24);
+    let activeRegionObj = null;
+    let activeCatObj = null;
 
     // 1. Video detection (/video/:id or /?video=:id)
     let videoId = null;
@@ -4902,6 +4994,7 @@ function renderSeoPage(req, res) {
           }
         };
         extraSchema = `<script type="application/ld+json">${JSON.stringify(videoSchema)}</script>`;
+        ssrH1 = `${video.title || 'Vidéo Porno Amateur'} - Porno Amateur Français (${video.region || 'France'})`;
       }
     } else if (req.path.startsWith('/profil/')) {
       const username = decodeURIComponent(req.path.split('/')[2] || '');
@@ -4952,6 +5045,13 @@ function renderSeoPage(req, res) {
           ]
         };
         extraSchema = `<script type="application/ld+json">${JSON.stringify(catSchema)}</script>`;
+        activeCatObj = cat;
+        ssrH1 = `Vidéos Porno ${cat.name} & Sexe Amateur Gratuit | Rêve de Q`;
+        const catIdLower = (cat.id || '').toLowerCase();
+        ssrVideos = approvedVideos.filter(v => {
+          const vCats = (v.categories && Array.isArray(v.categories) ? v.categories : [v.category]).map(c => (c || '').toLowerCase());
+          return vCats.includes(catIdLower);
+        }).slice(0, 24);
       }
     } else if (req.path.startsWith('/region/') || req.path.startsWith('/regions/')) {
       const slug = decodeURIComponent(req.path.split('/')[2] || '').toLowerCase().replace(/_/g, '-');
@@ -4980,6 +5080,9 @@ function renderSeoPage(req, res) {
           ]
         };
         extraSchema = `<script type="application/ld+json">${JSON.stringify(regionSchema)}</script>`;
+        activeRegionObj = region;
+        ssrH1 = `Vidéos Porno Amateur & Sexe Réel ${region.name} | Rêve de Q`;
+        ssrVideos = approvedVideos.filter(v => v.region && v.region.toLowerCase() === region.name.toLowerCase()).slice(0, 24);
       }
     } else if (req.path === '/vip' || req.path === '/abonnement') {
       title = 'Abonnement Club VIP Privé - Contenus Exclusifs | Rêve de Q';
@@ -5007,6 +5110,91 @@ function renderSeoPage(req, res) {
       canonical = `${siteUrl}/faq`;
     }
 
+    if (req.path === '/' && !extraSchema) {
+      const homeGraph = {
+        '@context': 'https://schema.org',
+        '@graph': [
+          {
+            '@type': 'ItemList',
+            'name': 'Dernières vidéos porno amateur françaises et sexe réel',
+            'numberOfItems': Math.min(20, approvedVideos.length),
+            'itemListElement': approvedVideos.slice(0, 20).map((v, idx) => ({
+              '@type': 'ListItem',
+              'position': idx + 1,
+              'url': `${siteUrl}/video/${encodeURIComponent(v.id)}`,
+              'name': v.title || 'Vidéo Porno Amateur'
+            }))
+          },
+          {
+            '@type': 'FAQPage',
+            'mainEntity': [
+              {
+                '@type': 'Question',
+                'name': 'Les vidéos porno amateur et sexe sur Rêve de Q sont-elles gratuites ?',
+                'acceptedAnswer': {
+                  '@type': 'Answer',
+                  'text': 'Oui, l\'accès au catalogue public de vidéos porno amateur françaises, sextapes et contenus sexe réels sur Rêve de Q (revedeq.fr) est 100% gratuit et sans inscription obligatoire.'
+                }
+              },
+              {
+                '@type': 'Question',
+                'name': 'Comment déposer une vidéo amateur anonymement sur revedeq.fr ?',
+                'acceptedAnswer': {
+                  '@type': 'Answer',
+                  'text': 'Rendez-vous sur https://www.revedeq.fr/upload, sélectionnez votre vidéo, indiquez votre région en France et publiez gratuitement avec ou sans compte. Les vidéos sont validées et mises en ligne en moins de 72h.'
+                }
+              },
+              {
+                '@type': 'Question',
+                'name': 'Comment trouver des vidéos amateur par région en France ?',
+                'acceptedAnswer': {
+                  '@type': 'Answer',
+                  'text': 'Chaque vidéo publiée sur Rêve de Q est classée par région (Île-de-France, Auvergne-Rhône-Alpes, PACA, Occitanie, etc.) et accessible via des pages régionales dédiées.'
+                }
+              },
+              {
+                '@type': 'Question',
+                'name': 'Le site Rêve de Q est-il réservé aux adultes (18+) ?',
+                'acceptedAnswer': {
+                  '@type': 'Answer',
+                  'text': 'Oui, Rêve de Q est strictement réservé aux personnes majeures de 18 ans et plus, avec contrôle d\'entrée et modération active conforme à la loi.'
+                }
+              }
+            ]
+          }
+        ]
+      };
+      extraSchema = `<script type="application/ld+json">${JSON.stringify(homeGraph)}</script>`;
+    }
+
+    html = html.replace(/<h1 class="visually-hidden">.*?<\/h1>/i, `<h1 class="visually-hidden">${escapeHtmlServer(ssrH1)}</h1>`);
+
+    const ssrCardsHtml = ssrVideos.map(v => {
+      const safeTitle = escapeHtmlServer(v.title || 'Vidéo Porno Amateur');
+      const safeRegion = escapeHtmlServer(v.region || 'France');
+      const safeAuthor = escapeHtmlServer(v.authorName || 'Créateur');
+      const safeThumb = escapeHtmlServer(v.thumbnail || `${siteUrl}/revedeq-banner.png`);
+      const videoHref = `/video/${encodeURIComponent(v.id)}`;
+      return `<article class="video-card ssr-card"><a href="${videoHref}" style="text-decoration:none;color:inherit;display:block;"><div class="video-thumbnail-wrap"><img class="video-thumbnail" src="${safeThumb}" alt="${safeTitle} - Porno amateur ${safeRegion}" loading="lazy"></div><div class="video-card-body"><h3 class="video-card-title">${safeTitle}</h3><div class="video-card-creator-row"><span>${safeAuthor}</span> · <span>${safeRegion}</span></div></div></a></article>`;
+    }).join('\n');
+
+    if (ssrCardsHtml) {
+      html = html.replace('<!-- Dynamic Video Cards injected via JS -->', ssrCardsHtml);
+    }
+
+    if (activeRegionObj || activeCatObj) {
+      const editorialTitle = activeRegionObj
+        ? `Porno Amateur & Vidéos Sexe ${activeRegionObj.name}`
+        : `Vidéos Porno ${activeCatObj.name} Amateur Gratuit`;
+      const editorialText = activeRegionObj
+        ? `Découvrez les vidéos porno amateur et sextapes réelles tournées en ${activeRegionObj.name} (${activeRegionObj.cities}). Streaming HD gratuit et sans inscription sur Rêve de Q.`
+        : `Explorez notre sélection de vidéos sexe et porno amateur dans la catégorie ${activeCatObj.name} en streaming HD 100% gratuit sur Rêve de Q.`;
+      html = html.replace(
+        '<div id="seoRegionCatBanner" class="seo-editorial-banner hidden"></div>',
+        `<div id="seoRegionCatBanner" class="seo-editorial-banner"><h2>${escapeHtmlServer(editorialTitle)}</h2><p>${escapeHtmlServer(editorialText)}</p></div>`
+      );
+    }
+
     html = html.replace(/<title>.*?<\/title>/i, `<title>${escapeHtmlServer(title)}</title>`);
     html = html.replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${escapeHtmlServer(description)}">`);
     html = html.replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${canonical}">`);
@@ -5032,6 +5220,7 @@ function renderSeoPage(req, res) {
 
 // Auto-generated Google Video XML Sitemap for Adult SEO
 app.get('/sitemap.xml', async (req, res) => {
+  await syncDbFromCloud().catch(() => {});
   const db = loadDb();
   const siteUrl = SITE_URL;
   const today = new Date().toISOString().split('T')[0];
@@ -5155,6 +5344,56 @@ ${videoEntries.join('\n')}
   res.set('Content-Type', 'application/xml; charset=utf-8');
   res.set('Cache-Control', 'public, max-age=3600');
   res.send(xml);
+});
+
+// Auto-generated RSS 2.0 Feed for X / Telegram / Aggregators Auto-Publishing
+app.get('/rss.xml', async (req, res) => {
+  await syncDbFromCloud().catch(() => {});
+  const db = loadDb();
+  const siteUrl = SITE_URL;
+  const approved = (db.videos || [])
+    .filter(v => v.status === 'approved')
+    .map(v => resolveVideoThumbnail(v))
+    .sort((a, b) => new Date(b.publishedAt || b.createdAt || 0) - new Date(a.publishedAt || a.createdAt || 0))
+    .slice(0, 50);
+
+  const itemsXml = approved.map(v => {
+    const link = `${siteUrl}/video/${encodeURIComponent(v.id)}`;
+    const pubDate = new Date(v.publishedAt || v.createdAt || Date.now()).toUTCString();
+    const title = escapeHtmlServer(v.title || 'Vidéo Porno Amateur Rêve de Q');
+    const region = escapeHtmlServer(v.region || 'France');
+    const desc = escapeHtmlServer((v.description || `${v.title || 'Vidéo amateur'} — Streaming porno amateur gratuit sur Rêve de Q (${v.region || 'France'}).`).slice(0, 600));
+    let thumb = v.thumbnail || `${siteUrl}/revedeq-banner.png`;
+    if (!thumb.startsWith('http://') && !thumb.startsWith('https://')) {
+      thumb = `${siteUrl}${thumb.startsWith('/') ? '' : '/'}${thumb}`;
+    }
+    return `  <item>
+    <title>${title}</title>
+    <link>${link}</link>
+    <guid isPermaLink="true">${link}</guid>
+    <pubDate>${pubDate}</pubDate>
+    <category>${region}</category>
+    <description>${desc}</description>
+    <enclosure url="${escapeHtmlServer(thumb)}" type="image/jpeg" />
+  </item>`;
+  }).join('\n');
+
+  const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title>Rêve de Q - Vidéos Porno Amateur &amp; Sexe Réel Gratuit</title>
+  <link>${siteUrl}</link>
+  <atom:link href="${siteUrl}/rss.xml" rel="self" type="application/rss+xml" />
+  <description>Dernières vidéos porno amateur françaises, sextapes et contenus sexe réels par région sur revedeq.fr.</description>
+  <language>fr-FR</language>
+  <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+${itemsXml}
+</channel>
+</rss>`;
+
+  res.set('Content-Type', 'application/rss+xml; charset=utf-8');
+  res.set('Cache-Control', 'public, max-age=1800');
+  res.send(rssXml);
 });
 
 // Direct Clean URLs with Dynamic Server-Side SEO & Meta Pre-rendering

@@ -83,3 +83,13 @@ test('Guest uploaders without account hide Message button and block DMs server-s
   assert.match(appJsSrc, /const msgAuthorBtn = document\.getElementById\('modalMessageAuthorBtn'\)/);
   assert.match(appJsSrc, /if \(hasAccount && !isSelf\)/);
 });
+
+test('SEO & GEO optimization: SSR video catalog, FAQPage/ItemList schema, IndexNow, RSS feed, and dynamic llms.txt', () => {
+  assert.match(serverSrc, /ssr-card/);
+  assert.match(serverSrc, /'@type': 'FAQPage'/);
+  assert.match(serverSrc, /'@type': 'ItemList'/);
+  assert.match(serverSrc, /function pingIndexNow\(/);
+  assert.match(serverSrc, /app\.post\('\/api\/admin\/seo\/indexnow',\s*requireAdmin/);
+  assert.match(serverSrc, /app\.get\('\/rss\.xml'/);
+  assert.match(serverSrc, /app\.get\('\/llms\.txt'/);
+});

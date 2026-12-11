@@ -2,7 +2,10 @@ User-agent: *
 Allow: /
 Allow: /video/
 Allow: /profil/
+Allow: /region/
+Allow: /categorie/
 Allow: /sitemap.xml
+Allow: /rss.xml
 Allow: /llms.txt
 Disallow: /api/
 Disallow: /admin
