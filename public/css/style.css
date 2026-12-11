@@ -8673,7 +8673,7 @@ button:active,
   top: 16%;
   white-space: nowrap;
   will-change: left, top, transform, opacity;
-  animation: revedeqWatermarkRoll 24s linear infinite;
+  animation: revedeqWatermarkRoll 30s linear infinite;
   animation-play-state: running;
 }
 
@@ -8683,10 +8683,9 @@ button:active,
 
 .video-watermark-text {
   font-family: var(--font-heading, sans-serif);
-  font-size: clamp(1.05rem, 2.4vw, 1.65rem);
+  font-size: clamp(0.9rem, 2vw, 1.35rem);
   font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: lowercase;
+  letter-spacing: 0.08em;
   color: rgba(255, 255, 255, 0.42);
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
 }
@@ -8695,13 +8694,13 @@ button:active,
   0% { left: 102%; top: 16%; transform: translateX(0); opacity: 0; }
   3% { opacity: 1; }
   30% { left: 0%; top: 16%; transform: translateX(-105%); opacity: 1; }
-  32% { left: 0%; top: 16%; transform: translateX(-105%); opacity: 0; }
-  33% { left: 102%; top: 46%; transform: translateX(0); opacity: 0; }
-  36% { opacity: 1; }
-  63% { left: 0%; top: 46%; transform: translateX(-105%); opacity: 1; }
-  65% { left: 0%; top: 46%; transform: translateX(-105%); opacity: 0; }
-  66% { left: 102%; top: 72%; transform: translateX(0); opacity: 0; }
-  69% { opacity: 1; }
+  32.5% { left: 0%; top: 16%; transform: translateX(-105%); opacity: 0; }
+  33.33% { left: 102%; top: 46%; transform: translateX(0); opacity: 0; }
+  36.33% { opacity: 1; }
+  63.33% { left: 0%; top: 46%; transform: translateX(-105%); opacity: 1; }
+  65.83% { left: 0%; top: 46%; transform: translateX(-105%); opacity: 0; }
+  66.66% { left: 102%; top: 72%; transform: translateX(0); opacity: 0; }
+  69.66% { opacity: 1; }
   97% { left: 0%; top: 72%; transform: translateX(-105%); opacity: 1; }
   100% { left: 0%; top: 72%; transform: translateX(-105%); opacity: 0; }
 }
@@ -8736,8 +8735,8 @@ button:active,
 
 @media (max-width: 768px) {
   .video-watermark-text {
-    font-size: 1rem;
-    letter-spacing: 0.12em;
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
   }
   .card-watermark-overlay {
     font-size: 0.66rem;
