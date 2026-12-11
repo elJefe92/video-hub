@@ -60,8 +60,13 @@ test('Google Video XML Sitemap: player_loc and content_loc point to media/player
 });
 
 test('Video watermark revedeq.fr is embedded on player, video cards, and Bunny batch re-encode route exists', () => {
-  assert.match(indexHtmlSrc, /class="video-watermark-overlay"/);
+  const styleCssSrc = fs.readFileSync(path.join(ROOT, 'public/css/style.css'), 'utf8');
+  assert.match(indexHtmlSrc, /class="video-watermark-overlay[^"]*"/);
+  assert.match(indexHtmlSrc, /class="video-watermark-runner"/);
+  assert.match(indexHtmlSrc, />revedeq<\/span>/);
   assert.match(indexHtmlSrc, /controlslist="nodownload"/);
+  assert.match(styleCssSrc, /@keyframes revedeqWatermarkRoll/);
+  assert.match(appJsSrc, /function syncVideoWatermarkWithPlayer\(/);
   assert.match(appJsSrc, /class="card-watermark-overlay"/);
   assert.match(serverSrc, /app\.post\('\/api\/admin\/videos\/reencode-all',\s*requireAdmin/);
   assert.equal(fs.existsSync(path.join(ROOT, 'public/revedeq-watermark.png')), true);

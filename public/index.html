@@ -69,7 +69,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=8.15">
+  <link rel="stylesheet" href="/css/style.css?v=8.16">
   <script>
     // Vérification immédiate anti-clignotement (1h de validité)
     (function() {
@@ -1786,10 +1786,11 @@
           <div class="player-container watch-player-container" oncontextmenu="return false;">
             <video id="modalVideoPlayer" controls controlslist="nodownload" oncontextmenu="return false;" autoplay playsinline webkit-playsinline preload="auto" ondblclick="toggleVideoFit()"></video>
             
-            <!-- Filigrane Officiel Rêve de Q incrusté sur toutes les vidéos -->
-            <div class="video-watermark-overlay" aria-hidden="true">
-              <img src="/revedeq-emblem.png" alt="" class="video-watermark-emblem">
-              <span class="video-watermark-domain">revedeq<span class="video-watermark-tld">.fr</span></span>
+            <!-- Filigrane Officiel Rêve de Q déroulant sur toutes les vidéos -->
+            <div id="videoWatermarkOverlay" class="video-watermark-overlay is-paused" aria-hidden="true">
+              <div class="video-watermark-runner">
+                <span class="video-watermark-text">revedeq</span>
+              </div>
             </div>
             
             <!-- Floating VIP Teaser Pill -->

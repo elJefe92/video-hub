@@ -1872,6 +1872,26 @@ async function recordVideoView(videoId) {
 }
 window.recordVideoView = recordVideoView;
 
+function syncVideoWatermarkWithPlayer(player) {
+  const overlay = document.getElementById('videoWatermarkOverlay');
+  if (!overlay || !player) return;
+
+  const updateState = () => {
+    overlay.classList.toggle('is-paused', Boolean(player.paused || player.ended));
+  };
+
+  if (!player.dataset.watermarkBound) {
+    player.dataset.watermarkBound = '1';
+    player.addEventListener('play', updateState);
+    player.addEventListener('playing', updateState);
+    player.addEventListener('pause', updateState);
+    player.addEventListener('ended', updateState);
+    player.addEventListener('waiting', () => overlay.classList.add('is-paused'));
+  }
+
+  updateState();
+}
+
 async function openVideoPlayerModal(videoId) {
   let video = (allVideosList || []).find(v => v.id === videoId);
   if (!video && window.adminVideosList) {
@@ -1937,6 +1957,7 @@ async function openVideoPlayerModal(videoId) {
 
   const modal = document.getElementById('videoModal');
   const player = document.getElementById('modalVideoPlayer');
+  syncVideoWatermarkWithPlayer(player);
   const paywallOverlay = document.getElementById('vipPaywallOverlay');
   const title = document.getElementById('modalVideoTitle');
   const desc = document.getElementById('modalVideoDesc');
@@ -3313,6 +3334,8 @@ function closeWatchPage() {
   }
   if (paywallOverlay) paywallOverlay.classList.add('hidden');
   if (teaserBadge) teaserBadge.classList.add('hidden');
+  const watermarkOverlay = document.getElementById('videoWatermarkOverlay');
+  if (watermarkOverlay) watermarkOverlay.classList.add('is-paused');
   isVipTeaserActive = false;
   const modal = document.getElementById('videoModal');
   if (modal) modal.classList.add('hidden');
