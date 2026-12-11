@@ -103,3 +103,13 @@ test('Stripe verify-session validates session ownership and syncs cloud DB', () 
   assert.match(stripeBlock[0], /session\.client_reference_id !== req\.user\.id/);
   assert.match(stripeBlock[0], /await syncDbToCloud\(db\)/);
 });
+
+test('Security hardening: comment XSS escaped, avatarBase64 validated, upload rate-limited, no needsPasswordRebind', () => {
+  const appJsSrc = fs.readFileSync(path.join(ROOT, 'public/js/app.js'), 'utf8');
+  assert.match(appJsSrc, /const safeText = escapeHtml\(c\.text \|\| ''\);/);
+  assert.match(appJsSrc, /const safeAuthor = escapeHtml\(c\.authorName \|\| 'Membre'\);/);
+  assert.match(serverSrc, /function validateSafeBase64Image\(/);
+  assert.match(serverSrc, /if \(!validateSafeBase64Image\(avatarBase64,/);
+  assert.match(serverSrc, /checkIpRateLimit\(videoUploadAttempts/);
+  assert.equal(serverSrc.includes('needsPasswordRebind'), false);
+});

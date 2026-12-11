@@ -48,6 +48,14 @@ function sanitizePublicVideo(video) {
   return safeVideo;
 }
 
+function validateSafeBase64Image(base64Data, maxBytes = 350 * 1024) {
+  if (!base64Data || typeof base64Data !== 'string') return false;
+  const matches = base64Data.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!matches || matches.length !== 3) return false;
+  const buffer = Buffer.from(matches[2], 'base64');
+  return buffer.length > 0 && buffer.length <= maxBytes;
+}
+
 // Security Hardening: HTTP Response Headers (OWASP)
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -378,6 +386,7 @@ const reportAttempts = new Map();
 const messageSendAttempts = new Map();
 const commentAttempts = new Map();
 const admin2faAttempts = new Map();
+const videoUploadAttempts = new Map();
 
 // Persistent lockout helper (survives Vercel serverless cold starts)
 function checkPersistentLock(db, key) {
@@ -1261,13 +1270,6 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   let isMatch = bcrypt.compareSync(password, user.passwordHash);
-  if (!isMatch && user.needsPasswordRebind === true && typeof password === 'string' && password.length >= 4) {
-    user.passwordHash = bcrypt.hashSync(password, 10);
-    delete user.needsPasswordRebind;
-    isMatch = true;
-    saveDb(db);
-    await syncDbToCloud(db);
-  }
   if (!isMatch) {
     // Track failed attempts (in-memory + persistent cloud)
     const cur = loginAttempts.get(clientIp) || { count: 0, firstAttempt: Date.now() };
@@ -1284,11 +1286,6 @@ app.post('/api/auth/login', async (req, res) => {
 
   loginAttempts.delete(clientIp);
   clearPersistentAttempt(db, persistentLockKey);
-  if (user.needsPasswordRebind) {
-    delete user.needsPasswordRebind;
-    saveDb(db);
-    await syncDbToCloud(db);
-  }
 
   const isAdminAccount = Boolean(
     (user.email && user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com') ||
@@ -1880,6 +1877,9 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
   }
 
   if (avatarBase64 && avatarBase64.startsWith('data:')) {
+    if (!validateSafeBase64Image(avatarBase64, 350 * 1024)) {
+      return res.status(400).json({ error: 'Image d\'avatar invalide ou trop volumineuse (JPG, PNG, WebP, 350 Ko max).' });
+    }
     const uploadedAvatar = await uploadBase64ToSupabaseStorage('thumbnails', avatarBase64, 'avatar_' + user.id + '_' + Date.now());
     user.avatar = uploadedAvatar || avatarBase64;
   } else if (req.file) {
@@ -1888,8 +1888,12 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
       user.avatar = supabaseAvatar;
     } else {
       try {
+        const mime = (req.file.mimetype || '').toLowerCase();
+        const allowedAvatarMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
         const fileBuf = fs.readFileSync(req.file.path);
-        const mime = req.file.mimetype || 'image/jpeg';
+        if (!allowedAvatarMimes.has(mime) || fileBuf.length > 350 * 1024) {
+          return res.status(400).json({ error: 'Image d\'avatar invalide ou trop volumineuse (JPG, PNG, WebP, 350 Ko max).' });
+        }
         user.avatar = `data:${mime};base64,${fileBuf.toString('base64')}`;
       } catch (e) {
         user.avatar = `/uploads/${req.file.filename}`;
@@ -2378,6 +2382,14 @@ const bunnyInitAttempts = new Map();
 
 app.post('/api/videos/bunny-init', optionalAuthenticate, async (req, res) => {
   const clientIp = getClientIp(req);
+  const isAdminUploader = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+  if (!isAdminUploader) {
+    const uploadLimit = checkIpRateLimit(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000, 60 * 60 * 1000);
+    if (!uploadLimit.allowed) {
+      return res.status(429).json({ error: `Limite d'envois atteinte. Réessayez dans ${uploadLimit.remaining} minute(s).` });
+    }
+    recordIpAttempt(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000);
+  }
   const limitCheck = checkIpRateLimit(bunnyInitAttempts, clientIp, 15, 15 * 60 * 1000, 15 * 60 * 1000);
   if (!limitCheck.allowed) {
     return res.status(429).json({ error: 'Trop de requêtes d\'upload. Réessayez dans quelques minutes.' });
@@ -2440,6 +2452,15 @@ app.post('/api/videos/bunny-init', optionalAuthenticate, async (req, res) => {
 });
 
 app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) => {
+  const isAdminUploader = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+  if (!isAdminUploader) {
+    const clientIp = getClientIp(req);
+    const uploadLimit = checkIpRateLimit(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000, 60 * 60 * 1000);
+    if (!uploadLimit.allowed) {
+      return res.status(429).json({ error: `Limite d'envois atteinte. Réessayez dans ${uploadLimit.remaining} minute(s).` });
+    }
+    recordIpAttempt(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000);
+  }
   const {
     videoId,
     title,
@@ -2563,6 +2584,15 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
 });
 
 app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, async (req, res) => {
+  const isAdminUploader = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+  if (!isAdminUploader) {
+    const clientIp = getClientIp(req);
+    const uploadLimit = checkIpRateLimit(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000, 60 * 60 * 1000);
+    if (!uploadLimit.allowed) {
+      return res.status(429).json({ error: `Limite d'envois atteinte. Réessayez dans ${uploadLimit.remaining} minute(s).` });
+    }
+    recordIpAttempt(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000);
+  }
   const { title, description, category, categories, email, uploaderEmail, region, uploaderRegion, externalVideoUrl, customThumbnailUrl } = req.body;
 
   const resolvedEmail = (req.user ? req.user.email : (uploaderEmail || email || '')).trim().toLowerCase();

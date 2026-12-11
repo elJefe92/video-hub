@@ -2713,24 +2713,31 @@ async function loadVideoComments(videoId) {
         hour: '2-digit',
         minute: '2-digit'
       });
+      const safeAuthor = escapeHtml(c.authorName || 'Membre');
+      const safeText = escapeHtml(c.text || '');
+      const safeId = escapeHtml(c.id || '');
+      const fallbackAvatar = 'https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(c.authorName || 'Membre');
+      const rawAvatar = typeof c.authorAvatar === 'string' ? c.authorAvatar.trim() : '';
+      const isSafeAvatar = rawAvatar && (/^https?:\/\//i.test(rawAvatar) || rawAvatar.startsWith('/') || /^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(rawAvatar));
+      const safeAvatar = escapeHtml(isSafeAvatar ? rawAvatar : fallbackAvatar);
 
       return `
-        <div class="comment-item" id="comment-${c.id}">
-          <img src="${c.authorAvatar || 'https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(c.authorName)}" alt="${c.authorName}" class="comment-avatar" style="cursor:pointer;" onclick="openDirectMessageModal({ username: '${c.authorName}', avatar: '${c.authorAvatar || ''}' })" title="Envoyer un message à ${c.authorName}">
+        <div class="comment-item" id="comment-${safeId}">
+          <img src="${safeAvatar}" alt="${safeAuthor}" class="comment-avatar" style="cursor:pointer;" data-dm-user="${safeAuthor}" data-dm-avatar="${safeAvatar}" onclick="openDirectMessageModal({ username: this.dataset.dmUser, avatar: this.dataset.dmAvatar })" title="Envoyer un message à ${safeAuthor}">
           <div class="comment-content">
             <div class="comment-header-row">
-              <div style="display:flex;align-items:center;gap:6px;cursor:pointer;" onclick="openDirectMessageModal({ username: '${c.authorName}', avatar: '${c.authorAvatar || ''}' })" title="Envoyer un message à ${c.authorName}">
-                <span class="comment-author-name">${c.authorName}</span>
+              <div style="display:flex;align-items:center;gap:6px;cursor:pointer;" data-dm-user="${safeAuthor}" data-dm-avatar="${safeAvatar}" onclick="openDirectMessageModal({ username: this.dataset.dmUser, avatar: this.dataset.dmAvatar })" title="Envoyer un message à ${safeAuthor}">
+                <span class="comment-author-name">${safeAuthor}</span>
                 ${c.isVip ? '<span class="vip-author-badge" style="font-size:0.65rem;padding:1px 5px;">VIP</span>' : ''}
                 ${c.isAdmin ? '<span class="admin-badge" style="font-size:0.65rem;padding:1px 5px;">Admin</span>' : ''}
                 <span style="font-size:0.75rem;color:#60a5fa;margin-left:4px;" title="Envoyer un message">[Message]</span>
               </div>
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="comment-date">${dateStr}</span>
-                ${canDelete ? `<button class="btn-delete-comment" onclick="handleDeleteComment('${c.id}')" title="Supprimer ce commentaire (Admin)">Supprimer</button>` : ''}
+                ${canDelete ? `<button class="btn-delete-comment" data-comment-id="${safeId}" onclick="handleDeleteComment(this.dataset.commentId)" title="Supprimer ce commentaire (Admin)">Supprimer</button>` : ''}
               </div>
             </div>
-            <div class="comment-text-body">${c.text}</div>
+            <div class="comment-text-body">${safeText}</div>
           </div>
         </div>
       `;
