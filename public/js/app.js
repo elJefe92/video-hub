@@ -1872,6 +1872,34 @@ async function recordVideoView(videoId) {
 }
 window.recordVideoView = recordVideoView;
 
+function buildIosFullscreenWatermarkCues(player) {
+  if (!player || typeof VTTCue === 'undefined') return;
+  try {
+    if (!player._wmTrack) {
+      player._wmTrack = player.addTextTrack('subtitles', 'revedeq.fr', 'fr');
+      player._wmTrack.mode = 'hidden';
+    }
+    const track = player._wmTrack;
+    while (track.cues && track.cues.length > 0) {
+      track.removeCue(track.cues[0]);
+    }
+    const totalSec = Math.max(Math.ceil(player.duration && isFinite(player.duration) ? player.duration : 600), 600);
+    const positions = [
+      { line: 1, snap: true },
+      { line: 50, snap: false },
+      { line: 82, snap: false }
+    ];
+    for (let t = 0, step = 0; t < totalSec; t += 10, step++) {
+      const cue = new VTTCue(t, t + 10, 'revedeq.fr — Tes rêves, tes délires');
+      const pos = positions[step % 3];
+      cue.snapToLines = pos.snap;
+      cue.line = pos.line;
+      cue.align = 'center';
+      track.addCue(cue);
+    }
+  } catch (e) {}
+}
+
 function syncVideoWatermarkWithPlayer(player) {
   const overlay = document.getElementById('videoWatermarkOverlay');
   if (!overlay || !player) return;
@@ -1887,6 +1915,32 @@ function syncVideoWatermarkWithPlayer(player) {
     player.addEventListener('pause', updateState);
     player.addEventListener('ended', updateState);
     player.addEventListener('waiting', () => overlay.classList.add('is-paused'));
+
+    const handleFsChange = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      const container = player.closest('.watch-player-container') || player.closest('.player-container');
+      if (fsEl === player && container) {
+        const reqContainerFs = container.requestFullscreen || container.webkitRequestFullscreen;
+        if (typeof reqContainerFs === 'function') {
+          const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+          if (typeof exitFs === 'function') {
+            Promise.resolve(exitFs.call(document)).then(() => {
+              reqContainerFs.call(container);
+            }).catch(() => {});
+          }
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+
+    player.addEventListener('webkitbeginfullscreen', () => {
+      buildIosFullscreenWatermarkCues(player);
+      if (player._wmTrack) player._wmTrack.mode = 'showing';
+    });
+    player.addEventListener('webkitendfullscreen', () => {
+      if (player._wmTrack) player._wmTrack.mode = 'hidden';
+    });
   }
 
   updateState();
@@ -3329,7 +3383,14 @@ function closeWatchPage() {
     player.style.display = 'block';
     const container = player.closest('.player-container');
     if (container) {
-      container.classList.remove('portrait-mode', 'fit-cover');
+      container.classList.remove('portrait-mode', 'fit-cover', 'is-pseudo-fullscreen');
+    }
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl && (fsEl === container || fsEl === player)) {
+      const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+      if (typeof exitFs === 'function') {
+        try { exitFs.call(document); } catch (e) {}
+      }
     }
   }
   if (paywallOverlay) paywallOverlay.classList.add('hidden');
@@ -3462,6 +3523,37 @@ function toggleVideoFit() {
   showToast(isCover ? 'Plein cadre actif (zoomé pour remplir)' : 'Format d\'origine adapté (complet, sans zoom)');
 }
 window.toggleVideoFit = toggleVideoFit;
+
+function toggleVideoFullscreen() {
+  const player = document.getElementById('modalVideoPlayer');
+  const container = (player && (player.closest('.watch-player-container') || player.closest('.player-container'))) || document.querySelector('.watch-player-container');
+  if (!container) return;
+
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl === container) {
+    const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
+    if (typeof exitFs === 'function') exitFs.call(document);
+    return;
+  }
+
+  if (container.classList.contains('is-pseudo-fullscreen')) {
+    container.classList.remove('is-pseudo-fullscreen');
+    document.body.style.overflow = '';
+    return;
+  }
+
+  const reqFs = container.requestFullscreen || container.webkitRequestFullscreen;
+  if (typeof reqFs === 'function') {
+    Promise.resolve(reqFs.call(container)).catch(() => {
+      container.classList.add('is-pseudo-fullscreen');
+      document.body.style.overflow = 'hidden';
+    });
+  } else {
+    container.classList.add('is-pseudo-fullscreen');
+    document.body.style.overflow = 'hidden';
+  }
+}
+window.toggleVideoFullscreen = toggleVideoFullscreen;
 
 function likeCurrentVideo() {
   // Les mentions J'aime ont été désactivées au profit de l'évaluation par étoiles

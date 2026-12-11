@@ -64,9 +64,13 @@ test('Video watermark revedeq.fr is embedded on player, video cards, and Bunny b
   assert.match(indexHtmlSrc, /class="video-watermark-overlay[^"]*"/);
   assert.match(indexHtmlSrc, /class="video-watermark-runner"/);
   assert.match(indexHtmlSrc, />revedeq\.fr — Tes rêves, tes délires<\/span>/);
+  assert.match(indexHtmlSrc, /id="modalFullscreenBtn"/);
   assert.match(indexHtmlSrc, /controlslist="nodownload"/);
   assert.match(styleCssSrc, /revedeqWatermarkRoll 30s linear infinite/);
+  assert.match(styleCssSrc, /\.watch-player-container\.is-pseudo-fullscreen/);
   assert.match(appJsSrc, /function syncVideoWatermarkWithPlayer\(/);
+  assert.match(appJsSrc, /function toggleVideoFullscreen\(/);
+  assert.match(appJsSrc, /webkitbeginfullscreen/);
   assert.match(appJsSrc, /class="card-watermark-overlay"/);
   assert.match(serverSrc, /app\.post\('\/api\/admin\/videos\/reencode-all',\s*requireAdmin/);
   assert.equal(fs.existsSync(path.join(ROOT, 'public/revedeq-watermark.png')), true);
