@@ -1918,17 +1918,11 @@ function syncVideoWatermarkWithPlayer(player) {
 
     const handleFsChange = () => {
       const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-      const container = player.closest('.watch-player-container') || player.closest('.player-container');
-      if (fsEl === player && container) {
-        const reqContainerFs = container.requestFullscreen || container.webkitRequestFullscreen;
-        if (typeof reqContainerFs === 'function') {
-          const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
-          if (typeof exitFs === 'function') {
-            Promise.resolve(exitFs.call(document)).then(() => {
-              reqContainerFs.call(container);
-            }).catch(() => {});
-          }
-        }
+      if (fsEl === player) {
+        buildIosFullscreenWatermarkCues(player);
+        if (player._wmTrack) player._wmTrack.mode = 'showing';
+      } else {
+        if (player._wmTrack) player._wmTrack.mode = 'hidden';
       }
     };
     document.addEventListener('fullscreenchange', handleFsChange);
