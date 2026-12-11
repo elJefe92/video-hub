@@ -63,7 +63,7 @@ test('Video watermark revedeq.fr is embedded on player, video cards, and Bunny b
   const styleCssSrc = fs.readFileSync(path.join(ROOT, 'public/css/style.css'), 'utf8');
   assert.match(indexHtmlSrc, /class="video-watermark-overlay[^"]*"/);
   assert.match(indexHtmlSrc, /class="video-watermark-runner"/);
-  assert.match(indexHtmlSrc, />revedeq<\/span>/);
+  assert.match(indexHtmlSrc, />revedeq\.fr<\/span>/);
   assert.match(indexHtmlSrc, /controlslist="nodownload"/);
   assert.match(styleCssSrc, /@keyframes revedeqWatermarkRoll/);
   assert.match(appJsSrc, /function syncVideoWatermarkWithPlayer\(/);
