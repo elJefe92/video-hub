@@ -1906,11 +1906,12 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
     user.avatar = avatarUrl.trim();
   }
 
-  // Synchronize author name and avatar on user's videos
+  // Synchronize author name and avatar on user's videos (avoid duplicating base64 strings across every video)
+  const isBase64Avatar = typeof user.avatar === 'string' && user.avatar.startsWith('data:');
   db.videos.forEach(v => {
     if (v.authorId === user.id) {
       v.authorName = user.username;
-      v.authorAvatar = user.avatar;
+      v.authorAvatar = isBase64Avatar ? null : user.avatar;
     }
   });
 
@@ -2114,7 +2115,16 @@ app.get('/api/videos', async (req, res) => {
   await syncDbFromCloud(true);
   const { category, categories, region, search, userId } = req.query;
   const db = loadDb();
-  let list = (db.videos || []).map(v => resolveVideoThumbnail(v));
+  const userById = {};
+  (db.users || []).forEach(u => { if (u.id) userById[u.id] = u; });
+  let list = (db.videos || []).map(v => {
+    const resolved = resolveVideoThumbnail(v);
+    const author = resolved.authorId ? userById[resolved.authorId] : null;
+    return {
+      ...resolved,
+      authorAvatar: author?.avatar || resolved.authorAvatar || null
+    };
+  });
 
   if (userId) {
     list = list.filter(v => v.authorId === userId);
@@ -2254,6 +2264,7 @@ app.get('/api/videos', async (req, res) => {
       : null;
     return {
       ...sanitizePublicVideo(v),
+      authorAvatar: author?.avatar || v.authorAvatar || null,
       authorHasAccount: Boolean(author),
       creatorBadge: author?.creatorBadge || v.creatorBadge || null
     };
@@ -2324,6 +2335,7 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
   res.json({
     video: {
       ...sanitizePublicVideo(video),
+      authorAvatar: author?.avatar || video.authorAvatar || null,
       authorHasAccount: Boolean(author),
       userRating,
       userLiked,
@@ -2517,11 +2529,12 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
     if (uploadedThumb) thumbnail = uploadedThumb;
   }
 
-  await syncDbFromCloud();
+  await syncDbFromCloud(true);
   const db = loadDb();
   const isAdminUser = req.user && (req.user.role === 'admin' || req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com');
   const authorName = req.user ? req.user.username : resolvedEmail.split('@')[0];
-  const authorAvatar = req.user ? req.user.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(authorName)}`;
+  const rawAuthorAvatar = req.user ? req.user.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(authorName)}`;
+  const authorAvatar = (rawAuthorAvatar && !String(rawAuthorAvatar).startsWith('data:')) ? rawAuthorAvatar : null;
 
   const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
   const customCdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || '').trim();
@@ -3455,7 +3468,16 @@ app.get('/api/admin/videos', requireAdmin, async (req, res) => {
   await syncDbFromCloud(true);
   const { status, category, search } = req.query;
   const db = loadDb();
-  let list = (db.videos || []).map(v => resolveVideoThumbnail(v));
+  const userById = {};
+  (db.users || []).forEach(u => { if (u.id) userById[u.id] = u; });
+  let list = (db.videos || []).map(v => {
+    const resolved = resolveVideoThumbnail(v);
+    const author = resolved.authorId ? userById[resolved.authorId] : null;
+    return {
+      ...resolved,
+      authorAvatar: author?.avatar || resolved.authorAvatar || null
+    };
+  });
 
   if (status && status !== 'all') {
     list = list.filter(v => v.status === status);

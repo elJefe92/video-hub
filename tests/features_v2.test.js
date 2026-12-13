@@ -106,3 +106,12 @@ test('SEO Slugs & 25 French City Pages: keyword video URLs and /ville/:slug dire
   assert.match(appJsSrc, /function buildVideoPath\(/);
   assert.match(appJsSrc, /function navigateToCity\(/);
 });
+
+test('Cloud state resilience: deduplicate base64 authorAvatar on videos and force cloud sync on bunny-complete', () => {
+  const databaseSrc = fs.readFileSync(path.join(ROOT, 'database.js'), 'utf8');
+  assert.match(databaseSrc, /v\.authorAvatar\.startsWith\('data:'\)/);
+  assert.match(databaseSrc, /syncDbToBunnyStateOnce/);
+  const bunnyCompleteBlock = serverSrc.match(/app\.post\('\/api\/videos\/bunny-complete'[\s\S]*?res\.status\(201\)\.json/);
+  assert.ok(bunnyCompleteBlock);
+  assert.match(bunnyCompleteBlock[0], /await syncDbFromCloud\(true\)/);
+});

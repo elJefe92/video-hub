@@ -126,8 +126,13 @@ function normalizeData(db) {
     return true;
   });
 
+  const userIdSet = new Set((db.users || []).map(u => u.id).filter(Boolean));
   const todayStr = new Date().toISOString().split('T')[0];
   db.videos.forEach(v => {
+    // Deduplicate base64 authorAvatar from videos when user record exists (prevents 30x cloud state bloat)
+    if (v.authorId && userIdSet.has(v.authorId) && typeof v.authorAvatar === 'string' && v.authorAvatar.startsWith('data:')) {
+      v.authorAvatar = null;
+    }
     // Automatically reset daily spotlight when the calendar date changes
     if (v.isDailyFeatured && v.featuredDate && v.featuredDate !== todayStr) {
       v.isDailyFeatured = false;
@@ -288,7 +293,7 @@ function syncDbFromBunnyState() {
       hostname: 'video.bunnycdn.com',
       path: `/library/${libId}/videos/${BUNNY_STATE_VIDEO_GUID}`,
       headers: { 'AccessKey': apiKey, 'Accept': 'application/json' },
-      timeout: 3500
+      timeout: 8000
     }, (res) => {
       if (res.statusCode !== 200) return resolve(null);
       let body = '';
@@ -310,14 +315,9 @@ function syncDbFromBunnyState() {
   });
 }
 
-function syncDbToBunnyState(dbObj) {
+function syncDbToBunnyStateOnce(libId, apiKey, payload) {
   return new Promise((resolve) => {
-    const libId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
-    const apiKey = (process.env.BUNNY_STREAM_API_KEY || '').trim();
-    if (!libId || !apiKey || !dbObj) return resolve(false);
     try {
-      const gz = zlib.gzipSync(JSON.stringify(dbObj)).toString('base64');
-      const payload = JSON.stringify({ metaTags: [{ property: 'db_state_gz', value: gz }] });
       const req = https.request({
         hostname: 'video.bunnycdn.com',
         path: `/library/${libId}/videos/${BUNNY_STATE_VIDEO_GUID}`,
@@ -328,7 +328,7 @@ function syncDbToBunnyState(dbObj) {
           'Accept': 'application/json',
           'Content-Length': Buffer.byteLength(payload)
         },
-        timeout: 4500
+        timeout: 10000
       }, (res) => {
         res.resume();
         resolve(res.statusCode === 200);
@@ -341,6 +341,21 @@ function syncDbToBunnyState(dbObj) {
       resolve(false);
     }
   });
+}
+
+async function syncDbToBunnyState(dbObj) {
+  const libId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
+  const apiKey = (process.env.BUNNY_STREAM_API_KEY || '').trim();
+  if (!libId || !apiKey || !dbObj) return false;
+  try {
+    const gz = zlib.gzipSync(JSON.stringify(dbObj)).toString('base64');
+    const payload = JSON.stringify({ metaTags: [{ property: 'db_state_gz', value: gz }] });
+    const ok = await syncDbToBunnyStateOnce(libId, apiKey, payload);
+    if (ok) return true;
+    return await syncDbToBunnyStateOnce(libId, apiKey, payload);
+  } catch (e) {
+    return false;
+  }
 }
 
 function getBundledSeedDb() {
