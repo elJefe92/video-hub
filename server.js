@@ -269,13 +269,16 @@ function getMailTransporter() {
   return mailTransporter;
 }
 
-async function sendRobustEmail({ to, subject, html, text, replyTo, category, fromName }) {
+async function sendRobustEmail({ to, subject, html, text, replyTo, category, fromName, unsubscribeUrl }) {
   if (!to) return false;
   const senderAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'ia.project.pro2k26@gmail.com';
   const transporter = getMailTransporter();
   if (!transporter) return false;
   const domainPart = senderAddress.includes('@') ? senderAddress.split('@')[1] : 'revedeq.fr';
   const cleanId = `rdq-${Date.now()}-${Math.random().toString(36).substring(2, 7)}@${domainPart}`;
+  const listUnsubHeader = unsubscribeUrl
+    ? `<${unsubscribeUrl}>, <mailto:${senderAddress}?subject=Desinscription>`
+    : `<mailto:${senderAddress}?subject=Desinscription>`;
 
   const mailOptions = {
     from: `"${fromName || 'Rêve de Q Support'}" <${senderAddress}>`,
@@ -287,7 +290,7 @@ async function sendRobustEmail({ to, subject, html, text, replyTo, category, fro
     messageId: `<${cleanId}>`,
     date: new Date(),
     headers: {
-      'List-Unsubscribe': `<mailto:${senderAddress}?subject=Desinscription>`,
+      'List-Unsubscribe': listUnsubHeader,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       'X-Entity-Ref-ID': `RDQ-${Date.now()}`,
       'X-Auto-Response-Suppress': 'OOF, AutoReply',
@@ -2617,7 +2620,10 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
 
   const isApproved = newVideo.status === 'approved';
   if (isApproved) {
-    notifyMembersNewVideo(db, newVideo).catch(() => {});
+    await Promise.race([
+      notifyMembersNewVideo(db, newVideo).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 6000))
+    ]);
   }
   if (!isApproved) {
     const adminUser = (db.users || []).find(u => u.role === 'admin' || (u.email && u.email.toLowerCase() === 'ia.project.pro2k26@gmail.com') || (u.username && u.username.toLowerCase() === 'administrateur'));
@@ -3580,7 +3586,10 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
 
   addLog('Validation Video', `Video "${video.title}" validee et publiee par Admin`);
   pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
-  notifyMembersNewVideo(db, video).catch(() => {});
+  await Promise.race([
+    notifyMembersNewVideo(db, video).catch(() => {}),
+    new Promise(resolve => setTimeout(resolve, 6000))
+  ]);
 
   const resolvedVideo = resolveVideoThumbnail(video);
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -3629,7 +3638,10 @@ app.post('/api/admin/videos/:id/toggle-daily', requireAdmin, async (req, res) =>
     pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
   }
   if (autoPublishedOnDaily) {
-    notifyMembersNewVideo(db, video).catch(() => {});
+    await Promise.race([
+      notifyMembersNewVideo(db, video).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 6000))
+    ]);
   }
 
   res.json({
@@ -4995,6 +5007,7 @@ async function notifyMembersNewVideo(db, video) {
         html: tpl.html,
         text: tpl.text,
         fromName: 'RDQ Alerte',
+        unsubscribeUrl,
         category: 'NEW_VIDEO_ALERT'
       });
     })
@@ -5050,6 +5063,20 @@ app.post('/api/newsletter/subscribe', async (req, res) => {
   res.status(201).json({
     success: true,
     message: 'Inscription confirmée ! Vous recevrez un e-mail discret à chaque nouvelle vidéo.'
+  });
+});
+
+app.get('/api/admin/newsletter', requireAdmin, async (req, res) => {
+  await syncDbFromCloud(true).catch(() => {});
+  const db = loadDb();
+  const subscribers = (db.newsletterSubscribers || []).filter(s => s && s.active !== false);
+  const eligibleMembers = (db.users || []).filter(u =>
+    u.email && u.emailAlertsEnabled !== false && !u.email.endsWith('@example.com') && !u.email.endsWith('@probox.my.id')
+  );
+  res.json({
+    activeSubscribersCount: subscribers.length,
+    eligibleMembersCount: eligibleMembers.length,
+    subscribers
   });
 });
 
