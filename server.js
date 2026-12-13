@@ -5037,8 +5037,8 @@ async function renderSeoPage(req, res) {
       .map(v => resolveVideoThumbnail(v))
       .sort((a, b) => new Date(b.publishedAt || b.createdAt || 0) - new Date(a.publishedAt || a.createdAt || 0));
 
-    let title = 'Prono Amateur Gratuit & Vidéos Porno Françaises - Rêve de Q | Sexe & Baise Réelle (18+)';
-    let description = 'Regardez les meilleures vidéos de prono amateur, sexe réel et baise française 100% gratuites sur Rêve de Q (revedeq.fr). Streaming porno gratuit, sextape et vidéos X exclusives sans inscription.';
+    let title = 'Rêve de Q — Vidéos Porno Amateur & Sexe Gratuit (18+)';
+    let description = 'Regardez les meilleures vidéos de porno amateur, sexe réel et baise française 100% gratuites sur Rêve de Q (revedeq.fr). Streaming porno gratuit, sextape et vidéos X exclusives sans inscription.';
     let canonical = `${siteUrl}${req.path === '/' ? '' : req.path}`;
     let ogImage = `${siteUrl}/revedeq-banner.png`;
     let extraSchema = '';

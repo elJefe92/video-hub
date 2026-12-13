@@ -21,6 +21,9 @@ test('Schema.org WebSite site name is cleanly defined as Rêve de Q', () => {
 
 test('Homepage contains accessible H1 and brand logo with single camera emblem Q (no duplicate glowing Q)', () => {
   assert.match(indexHtmlSrc, /<h1 class="visually-hidden"[^>]*>Rêve de Q/);
+  const titleMatch = indexHtmlSrc.match(/<title>(.*?)<\/title>/i);
+  assert.ok(titleMatch && titleMatch[1].startsWith('Rêve de Q'), 'Homepage <title> must start with Rêve de Q');
+  assert.ok(titleMatch[1].length <= 65, 'Homepage <title> must stay concise (<= 65 chars) to prevent Google rewrite');
   assert.match(indexHtmlSrc, /class="brand-logo"[\s\S]*?<span class="brand-text-prefix">Rêve&nbsp;de<\/span>[\s\S]*?class="visually-hidden">&nbsp;Q<\/span>[\s\S]*?<img src="\/revedeq-emblem\.png" alt="Q"/);
   // Ensure glowing text-orange Q is NOT present in brand-logo or adult warning to avoid duplicate Q
   assert.equal(/class="brand-logo"[\s\S]*?class="text-orange">Q<\/span>/.test(indexHtmlSrc), false);

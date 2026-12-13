@@ -759,7 +759,7 @@ function filterByCategory(catId, shouldPushHistory = true) {
     } else {
       if (window.location.pathname.startsWith('/categorie/') || window.location.pathname.startsWith('/categories/')) {
         window.history.pushState(null, '', '/');
-        document.title = 'Rêve de Q - Vidéos Adultes Gratuites HD / 4K & Sans Pub Intrusive (18+)';
+        document.title = 'Rêve de Q — Vidéos Porno Amateur & Sexe Gratuit (18+)';
       }
     }
   }
@@ -3433,7 +3433,7 @@ function closeWatchPage() {
   if (modal) modal.classList.add('hidden');
   document.body.style.overflow = '';
   currentPlayingVideo = null;
-  document.title = 'Rêve de Q - Vidéos Adultes Gratuites HD / 4K & Sans Pub Intrusive (18+)';
+  document.title = 'Rêve de Q — Vidéos Porno Amateur & Sexe Gratuit (18+)';
 
   // Navigate back to previous tab
   const backTab = (lastActiveTab && lastActiveTab !== 'watch') ? lastActiveTab : 'accueil';
@@ -7420,7 +7420,7 @@ function clearSeoRegionView() {
   if (window.location.pathname !== '/') {
     window.history.pushState({ tab: 'accueil' }, '', '/');
   }
-  document.title = 'Prono Amateur Gratuit & Vidéos Porno Françaises - Rêve de Q | Sexe & Baise Réelle (18+)';
+  document.title = 'Rêve de Q — Vidéos Porno Amateur & Sexe Gratuit (18+)';
   loadVideos('all');
 }
 window.clearSeoRegionView = clearSeoRegionView;
