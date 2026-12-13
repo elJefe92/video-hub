@@ -2565,6 +2565,14 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
 
   await syncDbFromCloud(true);
   const db = loadDb();
+  if (!req.user) {
+    const existingMember = (db.users || []).find(u => u.email && u.email.trim().toLowerCase() === resolvedEmail);
+    if (existingMember) {
+      return res.status(403).json({
+        error: 'Cette adresse e-mail appartient déjà à un compte membre. Veuillez vous connecter pour publier avec cette adresse.'
+      });
+    }
+  }
   const isAdminUser = req.user && (req.user.role === 'admin' || req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com');
   const authorName = req.user ? req.user.username : resolvedEmail.split('@')[0];
   const rawAuthorAvatar = req.user ? req.user.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(authorName)}`;
@@ -2655,6 +2663,17 @@ app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, asyn
   // Basic email validation
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(resolvedEmail)) {
     return res.status(400).json({ error: 'Veuillez saisir une adresse e-mail valide.' });
+  }
+
+  if (!req.user) {
+    await syncDbFromCloud(true).catch(() => {});
+    const checkDb = loadDb();
+    const existingMember = (checkDb.users || []).find(u => u.email && u.email.trim().toLowerCase() === resolvedEmail);
+    if (existingMember) {
+      return res.status(403).json({
+        error: 'Cette adresse e-mail appartient déjà à un compte membre. Veuillez vous connecter pour publier avec cette adresse.'
+      });
+    }
   }
 
   const finalTitle = (title || '').trim() || `Vidéo partagée depuis ${resolvedRegion}`;

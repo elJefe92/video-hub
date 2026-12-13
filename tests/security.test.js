@@ -111,5 +111,6 @@ test('Security hardening: comment XSS escaped, avatarBase64 validated, upload ra
   assert.match(serverSrc, /function validateSafeBase64Image\(/);
   assert.match(serverSrc, /if \(!validateSafeBase64Image\(avatarBase64,/);
   assert.match(serverSrc, /checkIpRateLimit\(videoUploadAttempts/);
+  assert.match(serverSrc, /Cette adresse e-mail appartient déjà à un compte membre/);
   assert.equal(serverSrc.includes('needsPasswordRebind'), false);
 });
