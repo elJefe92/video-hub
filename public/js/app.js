@@ -6788,7 +6788,83 @@ function acceptAdultWarning() {
       overlay.style.display = 'none';
     }, 350);
   }
+  scheduleNewsletterPopup();
 }
+
+let newsletterPopupTimer = null;
+function scheduleNewsletterPopup() {
+  try {
+    if (window.location.pathname.startsWith('/admin')) return;
+    if (typeof AUTH !== 'undefined' && AUTH.isLoggedIn && AUTH.isLoggedIn()) return;
+    if (localStorage.getItem('rdq_newsletter_subscribed') === '1') return;
+    const dismissedUntil = parseInt(localStorage.getItem('rdq_newsletter_dismissed_until') || '0', 10);
+    if (dismissedUntil && Date.now() < dismissedUntil) return;
+  } catch (e) {}
+
+  clearTimeout(newsletterPopupTimer);
+  newsletterPopupTimer = setTimeout(() => {
+    openNewsletterPopup();
+  }, 6000);
+}
+window.scheduleNewsletterPopup = scheduleNewsletterPopup;
+
+function openNewsletterPopup() {
+  const modal = document.getElementById('newsletterPopupModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+}
+window.openNewsletterPopup = openNewsletterPopup;
+
+function dismissNewsletterPopup(e) {
+  if (e && e.target && e.target !== e.currentTarget) return;
+  const modal = document.getElementById('newsletterPopupModal');
+  if (modal) modal.classList.add('hidden');
+  try {
+    const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+    localStorage.setItem('rdq_newsletter_dismissed_until', (Date.now() + SEVEN_DAYS_MS).toString());
+  } catch (err) {}
+}
+window.dismissNewsletterPopup = dismissNewsletterPopup;
+
+async function handleNewsletterSubscribe(e) {
+  e.preventDefault();
+  const input = document.getElementById('newsletterEmailInput');
+  const btn = document.getElementById('btnNewsletterSubmit');
+  const email = input ? input.value.trim() : '';
+  if (!email) return;
+
+  const origText = btn ? btn.textContent : 'M\'inscrire gratuitement';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Inscription...';
+  }
+  try {
+    const res = await fetch('/api/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.error || 'Erreur lors de l\'inscription.');
+      return;
+    }
+    try {
+      localStorage.setItem('rdq_newsletter_subscribed', '1');
+    } catch (err) {}
+    const modal = document.getElementById('newsletterPopupModal');
+    if (modal) modal.classList.add('hidden');
+    showToast(data.message || 'Inscription confirmée !');
+  } catch (err) {
+    showToast('Erreur de connexion au serveur.');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+}
+window.handleNewsletterSubscribe = handleNewsletterSubscribe;
 
 // ==================== CONTACT FORM HANDLERS ====================
 function openContactModal() {
@@ -7201,6 +7277,9 @@ function refuseCookies() {
 // Initialiser le bandeau au chargement
 document.addEventListener('DOMContentLoaded', () => {
   initCookieConsent();
+  if (document.documentElement.classList.contains('age-verified')) {
+    scheduleNewsletterPopup();
+  }
 });
 
 // ============================================================

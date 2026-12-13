@@ -67,7 +67,8 @@ const defaultData = {
   ],
   settings: {
     requireVideoModeration: true
-  }
+  },
+  newsletterSubscribers: []
 };
 
 function normalizeData(db) {
@@ -88,6 +89,7 @@ function normalizeData(db) {
   if (!Array.isArray(db.messages)) db.messages = [];
   if (!Array.isArray(db.logs)) db.logs = [];
   if (!Array.isArray(db.faqs)) db.faqs = [];
+  if (!Array.isArray(db.newsletterSubscribers)) db.newsletterSubscribers = [];
 
   // Ensure admin user is always present
   const adminExists = db.users.some(u => (u.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com');
@@ -232,6 +234,17 @@ function mergeDbStates(local, remote) {
     comments: allComments.filter(c => c.videoId === v.id)
   }));
 
+  // Merge newsletterSubscribers uniquely by email
+  const newsletterMap = new Map();
+  (remote.newsletterSubscribers || []).forEach(s => {
+    const k = (s && s.email ? String(s.email).trim().toLowerCase() : '');
+    if (k) newsletterMap.set(k, s);
+  });
+  (local.newsletterSubscribers || []).forEach(s => {
+    const k = (s && s.email ? String(s.email).trim().toLowerCase() : '');
+    if (k) newsletterMap.set(k, s);
+  });
+
   return {
     ...remote,
     ...local,
@@ -241,7 +254,8 @@ function mergeDbStates(local, remote) {
     reports: Array.from(reportMap.values()),
     contactMessages: Array.from(contactMap.values()),
     messages: Array.from(directMessagesMap.values()),
-    comments: allComments
+    comments: allComments,
+    newsletterSubscribers: Array.from(newsletterMap.values())
   };
 }
 

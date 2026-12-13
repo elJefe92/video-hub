@@ -72,7 +72,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=8.18">
+  <link rel="stylesheet" href="/css/style.css?v=8.19">
   <script>
     // Vérification immédiate anti-clignotement (1h de validité)
     (function() {
@@ -3530,6 +3530,34 @@
     <div class="cookie-banner-actions">
       <button type="button" class="btn-cookie-accept" onclick="acceptCookies()">Accepter</button>
       <button type="button" class="btn-cookie-refuse" onclick="refuseCookies()">Refuser</button>
+    </div>
+  </div>
+
+  <!-- POPUP INSCRIPTION ALERTE VIDÉO DISCRÈTE (NEWSLETTER) -->
+  <div id="newsletterPopupModal" class="modal-overlay hidden" onclick="dismissNewsletterPopup(event)" role="dialog" aria-modal="true" aria-labelledby="newsletterPopupTitle">
+    <div class="modal-card newsletter-modal-card" onclick="event.stopPropagation()">
+      <button type="button" class="modal-close-btn" onclick="dismissNewsletterPopup()" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      <div class="newsletter-badge-discreet">ALERTE 100% DISCRÈTE</div>
+      <div class="modal-header-box" style="margin-bottom:14px;">
+        <h3 id="newsletterPopupTitle" style="margin-bottom:8px;">Ne manque aucune nouvelle vidéo</h3>
+        <p style="font-size:0.86rem;line-height:1.5;color:var(--text-muted);margin:0;">
+          Inscris-toi gratuitement pour recevoir un e-mail <strong>discret</strong> à chaque nouvelle vidéo publiée (expéditeur neutre « RDQ Alerte », aucune mention explicite dans l'objet).
+        </p>
+      </div>
+      <form id="newsletterPopupForm" class="custom-form" onsubmit="handleNewsletterSubscribe(event)">
+        <div class="form-group" style="margin-bottom:12px;">
+          <input type="email" id="newsletterEmailInput" class="form-input" placeholder="Ton adresse e-mail..." required autocomplete="email">
+        </div>
+        <button type="submit" id="btnNewsletterSubmit" class="btn btn-primary btn-block" style="margin-bottom:8px;">
+          M'inscrire gratuitement
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" onclick="dismissNewsletterPopup()" style="font-size:0.82rem;opacity:0.85;">
+          Plus tard
+        </button>
+      </form>
+      <p style="font-size:0.72rem;color:var(--text-muted);text-align:center;margin:10px 0 0;">
+        Zéro spam. Désabonnement en 1 clic à tout moment.
+      </p>
     </div>
   </div>
 

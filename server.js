@@ -269,7 +269,7 @@ function getMailTransporter() {
   return mailTransporter;
 }
 
-async function sendRobustEmail({ to, subject, html, text, replyTo, category }) {
+async function sendRobustEmail({ to, subject, html, text, replyTo, category, fromName }) {
   if (!to) return false;
   const senderAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'ia.project.pro2k26@gmail.com';
   const transporter = getMailTransporter();
@@ -278,7 +278,7 @@ async function sendRobustEmail({ to, subject, html, text, replyTo, category }) {
   const cleanId = `rdq-${Date.now()}-${Math.random().toString(36).substring(2, 7)}@${domainPart}`;
 
   const mailOptions = {
-    from: `"Rêve de Q Support" <${senderAddress}>`,
+    from: `"${fromName || 'Rêve de Q Support'}" <${senderAddress}>`,
     to: to.trim(),
     replyTo: replyTo || senderAddress,
     subject: subject,
@@ -387,6 +387,7 @@ const messageSendAttempts = new Map();
 const commentAttempts = new Map();
 const admin2faAttempts = new Map();
 const videoUploadAttempts = new Map();
+const newsletterAttempts = new Map();
 
 // Persistent lockout helper (survives Vercel serverless cold starts)
 function checkPersistentLock(db, key) {
@@ -608,7 +609,7 @@ function generateEmailTemplate(type, data = {}) {
       const unsubUrl = data.unsubscribeUrl || `${siteUrl}/profil`;
       return {
         name: 'Alerte nouvelle vidéo publiée',
-        subject: `Nouvelle vidéo sur Rêve de Q : ${String(data.videoTitle || 'Nouveau contenu').slice(0, 60)}`,
+        subject: `Nouvelle publication disponible (${data.videoRegion || 'France'})`,
         html: baseHeader + `
           <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">Va vite découvrir cette nouvelle vidéo !</h2>
           <p style="color: #cbd5e1; font-size: 15px;">
@@ -620,16 +621,16 @@ function generateEmailTemplate(type, data = {}) {
           </div>
           <div style="margin: 26px 0; text-align: center;">
             <a href="${targetUrl}" style="background-color: #f97316; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-weight: 800; font-size: 15px; display: inline-block;">
-              Regarder la vidéo maintenant
+              Découvrir la nouvelle vidéo
             </a>
           </div>
           <p style="color: #94a3b8; font-size: 11px; border-top: 1px solid #334155; padding-top: 16px; margin-top: 24px; margin-bottom: 0;">
-            Vous recevez cet e-mail car vous êtes inscrit sur Rêve de Q (${escapeHtmlServer(toEmail)}).<br>
-            <a href="${unsubUrl}" style="color: #94a3b8; text-decoration: underline;">Se désabonner des alertes nouvelles vidéos</a>
+            Vous recevez cet e-mail discret suite à votre inscription aux alertes (${escapeHtmlServer(toEmail)}).<br>
+            <a href="${unsubUrl}" style="color: #94a3b8; text-decoration: underline;">Se désabonner en 1 clic</a>
           </p>
         </div>
       </div>`,
-        text: `Va vite découvrir cette nouvelle vidéo sur Rêve de Q !\n\n"${data.videoTitle || 'Nouvelle vidéo'}" par ${data.authorName || 'Membre'} (${data.videoRegion || 'France'})\n\nRegarder maintenant : ${targetUrl}\n\nSe désabonner des alertes : ${unsubUrl}`
+        text: `Va vite découvrir cette nouvelle vidéo !\n\n"${data.videoTitle || 'Nouvelle vidéo'}" par ${data.authorName || 'Membre'} (${data.videoRegion || 'France'})\n\nDécouvrir : ${targetUrl}\n\nSe désabonner : ${unsubUrl}`
       };
     }
 
@@ -4937,8 +4938,20 @@ async function notifyMembersNewVideo(db, video) {
     if (u.emailAlertsEnabled === false) continue;
     if (email.endsWith('@example.com') || email.endsWith('@probox.my.id')) continue;
     seenEmails.add(email);
-    recipients.push(u);
+    recipients.push({ email: u.email, username: u.username });
     if (recipients.length >= 50) break;
+  }
+
+  for (const sub of (db.newsletterSubscribers || [])) {
+    if (recipients.length >= 50) break;
+    if (!sub || sub.active === false) continue;
+    const email = String(sub.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) continue;
+    if (seenEmails.has(email)) continue;
+    if (email === authorEmailLower) continue;
+    if (email.endsWith('@example.com') || email.endsWith('@probox.my.id')) continue;
+    seenEmails.add(email);
+    recipients.push({ email: sub.email, username: email.split('@')[0] });
   }
 
   if (recipients.length === 0) return { sent: 0 };
@@ -4962,15 +4975,64 @@ async function notifyMembersNewVideo(db, video) {
         subject: tpl.subject,
         html: tpl.html,
         text: tpl.text,
+        fromName: 'RDQ Alerte',
         category: 'NEW_VIDEO_ALERT'
       });
     })
   );
 
   const sentCount = results.filter(r => r.status === 'fulfilled' && r.value === true).length;
-  addLog('Alerte Email Nouvelle Vidéo', `Alerte envoyée à ${sentCount}/${recipients.length} membre(s) pour "${video.title}"`);
+  addLog('Alerte Email Nouvelle Vidéo', `Alerte envoyée à ${sentCount}/${recipients.length} abonné(s) pour "${video.title}"`);
   return { sent: sentCount, total: recipients.length };
 }
+
+app.post('/api/newsletter/subscribe', async (req, res) => {
+  const clientIp = getClientIp(req);
+  const limitCheck = checkIpRateLimit(newsletterAttempts, clientIp, 10, 15 * 60 * 1000, 30 * 60 * 1000);
+  if (!limitCheck.allowed) {
+    return res.status(429).json({ error: `Trop de tentatives. Réessayez dans ${limitCheck.remaining} minute(s).` });
+  }
+  recordIpAttempt(newsletterAttempts, clientIp, 10, 30 * 60 * 1000);
+
+  const rawEmail = String((req.body && req.body.email) || '').trim().toLowerCase();
+  if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) || rawEmail.length > 180) {
+    return res.status(400).json({ error: 'Veuillez saisir une adresse e-mail valide.' });
+  }
+  if (rawEmail.endsWith('@probox.my.id')) {
+    return res.status(400).json({ error: 'Cette adresse e-mail n\'est pas autorisée.' });
+  }
+
+  await syncDbFromCloud(true).catch(() => {});
+  const db = loadDb();
+  db.newsletterSubscribers = db.newsletterSubscribers || [];
+
+  const existingSub = db.newsletterSubscribers.find(s => s.email && s.email.trim().toLowerCase() === rawEmail);
+  if (existingSub) {
+    existingSub.active = true;
+    existingSub.updatedAt = new Date().toISOString();
+  } else {
+    db.newsletterSubscribers.push({
+      id: 'sub_' + Date.now() + '_' + crypto.randomBytes(3).toString('hex'),
+      email: rawEmail,
+      active: true,
+      createdAt: new Date().toISOString()
+    });
+  }
+
+  const existingUser = (db.users || []).find(u => u.email && u.email.trim().toLowerCase() === rawEmail);
+  if (existingUser) {
+    existingUser.emailAlertsEnabled = true;
+  }
+
+  saveDb(db);
+  await syncDbToCloud(db);
+  addLog('Inscription Newsletter', `Nouvel abonné aux alertes vidéo discrètes : ${rawEmail}`);
+
+  res.status(201).json({
+    success: true,
+    message: 'Inscription confirmée ! Vous recevrez un e-mail discret à chaque nouvelle vidéo.'
+  });
+});
 
 app.get('/api/notifications/unsubscribe', async (req, res) => {
   const email = String(req.query.email || '').trim().toLowerCase();
@@ -4991,6 +5053,12 @@ app.get('/api/notifications/unsubscribe', async (req, res) => {
   (db.users || []).forEach(u => {
     if (u.email && u.email.trim().toLowerCase() === email) {
       u.emailAlertsEnabled = false;
+      updated = true;
+    }
+  });
+  (db.newsletterSubscribers || []).forEach(s => {
+    if (s.email && s.email.trim().toLowerCase() === email) {
+      s.active = false;
       updated = true;
     }
   });

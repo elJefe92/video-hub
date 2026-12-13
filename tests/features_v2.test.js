@@ -125,3 +125,12 @@ test('Email alerts: new_video_alert template, non-blocking notifyMembersNewVideo
   assert.ok(approveBlock);
   assert.match(approveBlock[0], /notifyMembersNewVideo\(db,\s*video\)/);
 });
+
+test('Discreet Newsletter Popup: API subscription, cloud sync, neutral subject, and popup UI are wired', () => {
+  const databaseSrc = fs.readFileSync(path.join(ROOT, 'database.js'), 'utf8');
+  assert.match(databaseSrc, /newsletterSubscribers/);
+  assert.match(serverSrc, /app\.post\('\/api\/newsletter\/subscribe'/);
+  assert.match(serverSrc, /Nouvelle publication disponible/);
+  assert.match(indexHtmlSrc, /id="newsletterPopupModal"/);
+  assert.match(appJsSrc, /async function handleNewsletterSubscribe\(/);
+});
