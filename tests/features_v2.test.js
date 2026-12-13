@@ -115,3 +115,13 @@ test('Cloud state resilience: deduplicate base64 authorAvatar on videos and forc
   assert.ok(bunnyCompleteBlock);
   assert.match(bunnyCompleteBlock[0], /await syncDbFromCloud\(true\)/);
 });
+
+test('Email alerts: new_video_alert template, non-blocking notifyMembersNewVideo, and HMAC 1-click unsubscribe', () => {
+  assert.match(serverSrc, /case 'new_video_alert':/);
+  assert.match(serverSrc, /function createUnsubscribeToken\(/);
+  assert.match(serverSrc, /async function notifyMembersNewVideo\(/);
+  assert.match(serverSrc, /app\.get\('\/api\/notifications\/unsubscribe'/);
+  const approveBlock = serverSrc.match(/app\.post\('\/api\/admin\/videos\/:id\/approve'[\s\S]*?res\.json\(/);
+  assert.ok(approveBlock);
+  assert.match(approveBlock[0], /notifyMembersNewVideo\(db,\s*video\)/);
+});

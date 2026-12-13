@@ -600,6 +600,39 @@ function generateEmailTemplate(type, data = {}) {
         text: `Félicitations ${username} !\n\nVotre vidéo "${data.videoTitle || 'Ma Nouvelle Vidéo HD'}" a été validée par la modération et est désormais publiée en ligne sur Rêve de Q : ${siteUrl}`
       };
 
+    case 'new_video_alert': {
+      const safeTitle = escapeHtmlServer(data.videoTitle || 'Nouvelle vidéo amateur');
+      const safeRegion = escapeHtmlServer(data.videoRegion || 'France');
+      const safeAuthor = escapeHtmlServer(data.authorName || 'Membre');
+      const targetUrl = data.videoUrl || siteUrl;
+      const unsubUrl = data.unsubscribeUrl || `${siteUrl}/profil`;
+      return {
+        name: 'Alerte nouvelle vidéo publiée',
+        subject: `Nouvelle vidéo sur Rêve de Q : ${String(data.videoTitle || 'Nouveau contenu').slice(0, 60)}`,
+        html: baseHeader + `
+          <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">Va vite découvrir cette nouvelle vidéo !</h2>
+          <p style="color: #cbd5e1; font-size: 15px;">
+            Bonjour ${escapeHtmlServer(username)}, une nouvelle publication vient tout juste d'être mise en ligne sur <strong>Rêve de Q</strong> :
+          </p>
+          <div style="background: #1e293b; border-radius: 10px; padding: 18px; margin: 20px 0; border: 1px solid rgba(249, 115, 22, 0.45);">
+            <strong style="color: #fbbf24; font-size: 16px; display: block; margin-bottom: 6px;">${safeTitle}</strong>
+            <p style="color: #94a3b8; font-size: 13px; margin: 0;">Par ${safeAuthor} • Région : ${safeRegion}</p>
+          </div>
+          <div style="margin: 26px 0; text-align: center;">
+            <a href="${targetUrl}" style="background-color: #f97316; color: #ffffff; text-decoration: none; padding: 14px 28px; border-radius: 8px; font-weight: 800; font-size: 15px; display: inline-block;">
+              Regarder la vidéo maintenant
+            </a>
+          </div>
+          <p style="color: #94a3b8; font-size: 11px; border-top: 1px solid #334155; padding-top: 16px; margin-top: 24px; margin-bottom: 0;">
+            Vous recevez cet e-mail car vous êtes inscrit sur Rêve de Q (${escapeHtmlServer(toEmail)}).<br>
+            <a href="${unsubUrl}" style="color: #94a3b8; text-decoration: underline;">Se désabonner des alertes nouvelles vidéos</a>
+          </p>
+        </div>
+      </div>`,
+        text: `Va vite découvrir cette nouvelle vidéo sur Rêve de Q !\n\n"${data.videoTitle || 'Nouvelle vidéo'}" par ${data.authorName || 'Membre'} (${data.videoRegion || 'France'})\n\nRegarder maintenant : ${targetUrl}\n\nSe désabonner des alertes : ${unsubUrl}`
+      };
+    }
+
     case 'video_rejected':
       return {
         name: 'Vidéo refusée (motif modération)',
@@ -2574,6 +2607,9 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
   addLog('Depot Video Bunny Stream', `Video "${newVideo.title}" (${newVideo.region}) televersee sur Bunny par ${resolvedEmail}`);
 
   const isApproved = newVideo.status === 'approved';
+  if (isApproved) {
+    notifyMembersNewVideo(db, newVideo).catch(() => {});
+  }
   if (!isApproved) {
     const adminUser = (db.users || []).find(u => u.role === 'admin' || (u.email && u.email.toLowerCase() === 'ia.project.pro2k26@gmail.com') || (u.username && u.username.toLowerCase() === 'administrateur'));
     if (adminUser) {
@@ -3524,6 +3560,7 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
 
   addLog('Validation Video', `Video "${video.title}" validee et publiee par Admin`);
   pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
+  notifyMembersNewVideo(db, video).catch(() => {});
 
   const resolvedVideo = resolveVideoThumbnail(video);
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
@@ -3542,10 +3579,12 @@ app.post('/api/admin/videos/:id/toggle-daily', requireAdmin, async (req, res) =>
   }
 
   video.isDailyFeatured = !video.isDailyFeatured;
+  let autoPublishedOnDaily = false;
   if (video.isDailyFeatured) {
     video.featuredDate = new Date().toISOString().split('T')[0];
     // Auto-approve and publish if the video was still in pending moderation
     if (video.status === 'pending') {
+      autoPublishedOnDaily = true;
       video.status = 'approved';
       if (!video.publishedAt) {
         video.publishedAt = new Date().toISOString();
@@ -3568,6 +3607,9 @@ app.post('/api/admin/videos/:id/toggle-daily', requireAdmin, async (req, res) =>
   addLog('Sélection du Jour', `Vidéo "${video.title}" ${video.isDailyFeatured ? 'marquée comme Vidéo du Jour ' : 'retirée de la sélection du jour'}`);
   if (video.status === 'approved') {
     pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
+  }
+  if (autoPublishedOnDaily) {
+    notifyMembersNewVideo(db, video).catch(() => {});
   }
 
   res.json({
@@ -4384,6 +4426,12 @@ app.get('/api/admin/email-templates', requireAdmin, (req, res) => {
       subject: 'Votre vidéo a été validée et publiée sur Rêve de Q'
     },
     {
+      key: 'new_video_alert',
+      title: 'Alerte nouvelle vidéo (Membres)',
+      description: 'Envoyé aux membres inscrits lorsqu\'une nouvelle vidéo est publiée ("Va vite découvrir cette nouvelle vidéo").',
+      subject: 'Nouvelle vidéo sur Rêve de Q'
+    },
+    {
       key: 'video_rejected',
       title: 'Vidéo refusée (motif modération)',
       description: 'Notification au créateur expliquant le motif de rejet de sa vidéo.',
@@ -4864,6 +4912,97 @@ function escapeHtmlServer(str) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+function createUnsubscribeToken(email) {
+  return crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(String(email || '').trim().toLowerCase())
+    .digest('hex')
+    .slice(0, 32);
+}
+
+async function notifyMembersNewVideo(db, video) {
+  if (!db || !video || video.status !== 'approved') return { sent: 0 };
+  if (db.settings && db.settings.emailAlertsOnPublish === false) return { sent: 0 };
+
+  const authorEmailLower = String(video.authorEmail || '').trim().toLowerCase();
+  const seenEmails = new Set();
+  const recipients = [];
+
+  for (const u of (db.users || [])) {
+    const email = String(u.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) continue;
+    if (seenEmails.has(email)) continue;
+    if (email === authorEmailLower) continue;
+    if (u.emailAlertsEnabled === false) continue;
+    if (email.endsWith('@example.com') || email.endsWith('@probox.my.id')) continue;
+    seenEmails.add(email);
+    recipients.push(u);
+    if (recipients.length >= 50) break;
+  }
+
+  if (recipients.length === 0) return { sent: 0 };
+
+  const videoUrl = `${SITE_URL}${buildVideoPath(video)}`;
+  const results = await Promise.allSettled(
+    recipients.map(u => {
+      const token = createUnsubscribeToken(u.email);
+      const unsubscribeUrl = `${SITE_URL}/api/notifications/unsubscribe?email=${encodeURIComponent(u.email)}&token=${encodeURIComponent(token)}`;
+      const tpl = getEmailTemplate('new_video_alert', {
+        email: u.email,
+        username: u.username,
+        videoTitle: video.title,
+        videoRegion: video.region || 'France',
+        authorName: video.authorName || 'Membre',
+        videoUrl,
+        unsubscribeUrl
+      });
+      return sendRobustEmail({
+        to: u.email,
+        subject: tpl.subject,
+        html: tpl.html,
+        text: tpl.text,
+        category: 'NEW_VIDEO_ALERT'
+      });
+    })
+  );
+
+  const sentCount = results.filter(r => r.status === 'fulfilled' && r.value === true).length;
+  addLog('Alerte Email Nouvelle Vidéo', `Alerte envoyée à ${sentCount}/${recipients.length} membre(s) pour "${video.title}"`);
+  return { sent: sentCount, total: recipients.length };
+}
+
+app.get('/api/notifications/unsubscribe', async (req, res) => {
+  const email = String(req.query.email || '').trim().toLowerCase();
+  const token = String(req.query.token || '').trim();
+  if (!email || !token) {
+    return res.status(400).send('Paramètres de désabonnement invalides.');
+  }
+  const expected = createUnsubscribeToken(email);
+  const tokenBuf = Buffer.from(token);
+  const expectedBuf = Buffer.from(expected);
+  if (tokenBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
+    return res.status(403).send('Lien de désabonnement invalide ou expiré.');
+  }
+
+  await syncDbFromCloud(true).catch(() => {});
+  const db = loadDb();
+  let updated = false;
+  (db.users || []).forEach(u => {
+    if (u.email && u.email.trim().toLowerCase() === email) {
+      u.emailAlertsEnabled = false;
+      updated = true;
+    }
+  });
+  if (updated) {
+    saveDb(db);
+    await syncDbToCloud(db);
+    addLog('Désabonnement Email', `Alertes nouvelles vidéos désactivées pour ${email}`);
+  }
+
+  res.set('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Désabonnement - Rêve de Q</title></head><body style="margin:0;background:#0b1120;color:#f8fafc;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;"><div style="max-width:460px;background:#111827;border:1px solid rgba(249,115,22,0.3);border-radius:16px;padding:32px;text-align:center;"><h1 style="margin:0 0 12px;font-size:20px;color:#ffffff;">Désabonnement confirmé</h1><p style="color:#cbd5e1;font-size:14px;line-height:1.6;margin:0 0 24px;">Vous ne recevrez plus d'alertes par e-mail lors de la publication de nouvelles vidéos sur Rêve de Q.</p><a href="${SITE_URL}" style="display:inline-block;background:#f97316;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:700;font-size:14px;">Retour sur Rêve de Q</a></div></body></html>`);
+});
 
 function buildVideoSlug(video) {
   if (!video) return '';
