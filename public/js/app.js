@@ -1805,6 +1805,15 @@ function getVoterSessionId() {
 
 window._currentHlsInstance = null;
 
+function sanitizeSafeHref(url) {
+  if (!url || typeof url !== 'string') return '#';
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')) {
+    return escapeHtml(trimmed);
+  }
+  return '#';
+}
+
 function formatAdminDateTime(dateStr) {
   if (!dateStr) return '';
   const d = new Date(dateStr);
@@ -3784,28 +3793,28 @@ function renderAdminReports() {
                 ${statusLabel}
               </span>
               <span style="background:rgba(249,115,22,0.1);color:var(--primary);border:1px solid rgba(249,115,22,0.3);padding:3px 10px;border-radius:20px;font-size:0.75rem;font-weight:700;">
-                ${r.reason}
+                ${escapeHtml(r.reason)}
               </span>
             </div>
             <div style="font-size:0.75rem;color:var(--text-muted);margin-top:6px;">
-              Recu le ${formattedDate} • ID: ${r.id}
+              Recu le ${formattedDate} • ID: ${escapeHtml(r.id)}
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             ${isPending ? `
-              <button class="btn btn-sm btn-danger" onclick="handleAdminDeleteReportVideo('${r.id}')" title="Supprimer definitivement la video signalee">
+              <button class="btn btn-sm btn-danger" onclick="handleAdminDeleteReportVideo('${escapeHtml(r.id)}')" title="Supprimer definitivement la video signalee">
                 Supprimer la video
               </button>
-              <button class="btn btn-sm" style="background:#10b981;color:#fff;" onclick="handleAdminResolveReport('${r.id}')" title="Marquer le signalement comme resolu">
+              <button class="btn btn-sm" style="background:#10b981;color:#fff;" onclick="handleAdminResolveReport('${escapeHtml(r.id)}')" title="Marquer le signalement comme resolu">
                 Marquer comme traite
               </button>
-              <button class="btn btn-sm btn-secondary" onclick="handleAdminDismissReport('${r.id}')" title="Classer sans suite">
+              <button class="btn btn-sm btn-secondary" onclick="handleAdminDismissReport('${escapeHtml(r.id)}')" title="Classer sans suite">
                 Classer sans suite
               </button>
             ` : `
               <span style="font-size:0.8rem;color:#10b981;font-weight:700;">Dossier cloture</span>
             `}
-            <button class="btn btn-sm btn-danger-outline" onclick="handleAdminDeleteReport('${r.id}')" style="border:1px solid #ef4444;color:#ef4444;background:transparent;" title="Supprimer définitivement ce signalement">
+            <button class="btn btn-sm btn-danger-outline" onclick="handleAdminDeleteReport('${escapeHtml(r.id)}')" style="border:1px solid #ef4444;color:#ef4444;background:transparent;" title="Supprimer définitivement ce signalement">
               Supprimer le signalement
             </button>
           </div>
@@ -3814,22 +3823,22 @@ function renderAdminReports() {
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;background:var(--bg-subtle);border:1px solid var(--border-color);border-radius:8px;padding:12px 14px;">
           <div>
             <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Signaleur</div>
-            <div style="font-size:0.88rem;font-weight:700;color:var(--text-main);margin-top:2px;">${r.fullName}</div>
+            <div style="font-size:0.88rem;font-weight:700;color:var(--text-main);margin-top:2px;">${escapeHtml(r.fullName)}</div>
             <div style="font-size:0.8rem;margin-top:2px;">
-              <a href="mailto:${r.email}?subject=Concernant votre signalement sur Rêve de Q" style="color:var(--primary);text-decoration:none;">
-                ${r.email}
+              <a href="mailto:${encodeURIComponent(r.email || '')}?subject=Concernant%20votre%20signalement%20sur%20R%C3%AAve%20de%20Q" style="color:var(--primary);text-decoration:none;">
+                ${escapeHtml(r.email)}
               </a>
             </div>
-            <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Signature : <em>${r.signature}</em></div>
+            <div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;">Signature : <em>${escapeHtml(r.signature)}</em></div>
           </div>
 
           <div>
             <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;">Video signalee</div>
             <div style="font-size:0.88rem;font-weight:700;color:var(--text-main);margin-top:2px;">
-              ${r.videoTitle || 'Lien fourni ci-dessous'}
+              ${escapeHtml(r.videoTitle || 'Lien fourni ci-dessous')}
             </div>
             <div style="font-size:0.8rem;margin-top:4px;word-break:break-all;">
-              <a href="${r.videoUrl}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
+              <a href="${sanitizeSafeHref(r.videoUrl)}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;display:inline-flex;align-items:center;gap:4px;">
                 Ouvrir la video
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               </a>
@@ -3839,12 +3848,12 @@ function renderAdminReports() {
 
         <div>
           <div style="font-size:0.72rem;font-weight:700;color:var(--text-muted);text-transform:uppercase;margin-bottom:4px;">Description des faits</div>
-          <div style="font-size:0.85rem;color:var(--text-main);line-height:1.5;background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:10px 12px;white-space:pre-wrap;">${r.details || 'Aucune description additionnelle fournie.'}</div>
+          <div style="font-size:0.85rem;color:var(--text-main);line-height:1.5;background:var(--bg-main);border:1px solid var(--border-color);border-radius:6px;padding:10px 12px;white-space:pre-wrap;">${escapeHtml(r.details || 'Aucune description additionnelle fournie.')}</div>
         </div>
 
         ${r.actionTaken ? `
           <div style="font-size:0.78rem;color:#10b981;background:rgba(16,185,129,0.1);padding:6px 12px;border-radius:6px;border:1px solid rgba(16,185,129,0.25);">
-            Action effectuee : ${r.actionTaken} (le ${new Date(r.resolvedAt).toLocaleDateString('fr-FR')})
+            Action effectuee : ${escapeHtml(r.actionTaken)} (le ${new Date(r.resolvedAt).toLocaleDateString('fr-FR')})
           </div>
         ` : ''}
       </div>
@@ -3997,29 +4006,29 @@ function renderAdminMessages(messages) {
       <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;">
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:0.95rem;font-weight:700;color:var(--text-main);">${m.subject || 'Sans objet'}</span>
+            <span style="font-size:0.95rem;font-weight:700;color:var(--text-main);">${escapeHtml(m.subject || 'Sans objet')}</span>
             ${m.replied ? '<span style="background:rgba(16,185,129,0.15);color:#10b981;font-size:0.72rem;padding:2px 8px;border-radius:12px;font-weight:700;">Répondu</span>' : ''}
           </div>
           <div style="font-size:0.8rem;color:var(--text-muted);margin-top:2px;">
-            De : <strong>${m.name}</strong> (<a href="mailto:${m.email}" style="color:var(--primary);">${m.email}</a>) • ${new Date(m.createdAt).toLocaleDateString('fr-FR', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}
+            De : <strong>${escapeHtml(m.name)}</strong> (<a href="mailto:${encodeURIComponent(m.email || '')}" style="color:var(--primary);">${escapeHtml(m.email)}</a>) • ${new Date(m.createdAt).toLocaleDateString('fr-FR', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn btn-sm btn-primary" onclick="openAdminReplyMessageModal('${m.id}')">
+          <button class="btn btn-sm btn-primary" onclick="openAdminReplyMessageModal('${escapeHtml(m.id)}')">
             ${m.replied ? 'Répondre à nouveau' : 'Répondre'}
           </button>
-          <button class="btn btn-sm btn-danger-outline" onclick="handleAdminDeleteMessage('${m.id}')" style="border:1px solid #ef4444;color:#ef4444;background:transparent;">
+          <button class="btn btn-sm btn-danger-outline" onclick="handleAdminDeleteMessage('${escapeHtml(m.id)}')" style="border:1px solid #ef4444;color:#ef4444;background:transparent;">
             Supprimer
           </button>
         </div>
       </div>
-      <div style="background:var(--bg-subtle);border:1px solid var(--border-color);border-radius:8px;padding:12px 14px;font-size:0.86rem;color:var(--text-main);line-height:1.5;white-space:pre-wrap;">${m.message}</div>
+      <div style="background:var(--bg-subtle);border:1px solid var(--border-color);border-radius:8px;padding:12px 14px;font-size:0.86rem;color:var(--text-main);line-height:1.5;white-space:pre-wrap;">${escapeHtml(m.message)}</div>
       ${m.replied && m.lastReplyText ? `
         <div style="background:rgba(249,115,22,0.06);border:1px solid rgba(249,115,22,0.25);border-radius:8px;padding:10px 14px;font-size:0.84rem;color:var(--text-main);">
           <div style="font-size:0.75rem;color:var(--primary);font-weight:700;margin-bottom:4px;">
             Dernière réponse envoyée (${m.repliedAt ? new Date(m.repliedAt).toLocaleDateString('fr-FR', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}) : ''}) :
           </div>
-          <div style="white-space:pre-wrap;line-height:1.4;">${m.lastReplyText}</div>
+          <div style="white-space:pre-wrap;line-height:1.4;">${escapeHtml(m.lastReplyText)}</div>
         </div>
       ` : ''}
     </div>
@@ -4234,16 +4243,16 @@ async function loadAdminReviews() {
 
     container.innerHTML = reviews.map(c => `
       <div style="background:var(--bg-card);border:1px solid var(--border-color);border-radius:10px;padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-        <img src="${c.videoThumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'}" style="width:70px;height:45px;object-fit:cover;border-radius:6px;flex-shrink:0;">
+        <img src="${escapeHtml(c.videoThumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300')}" style="width:70px;height:45px;object-fit:cover;border-radius:6px;flex-shrink:0;">
         <div style="flex:1;min-width:200px;">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:0.86rem;color:var(--text-main);">${c.authorName || c.userName || 'Utilisateur'}</strong>
-            <span style="font-size:0.75rem;color:var(--text-muted);">sur "${c.videoTitle || 'Video'}"</span>
+            <strong style="font-size:0.86rem;color:var(--text-main);">${escapeHtml(c.authorName || c.userName || 'Utilisateur')}</strong>
+            <span style="font-size:0.75rem;color:var(--text-muted);">sur "${escapeHtml(c.videoTitle || 'Video')}"</span>
             <span style="font-size:0.72rem;color:var(--text-muted);">${new Date(c.createdAt).toLocaleDateString('fr-FR')}</span>
           </div>
-          <p style="font-size:0.84rem;color:var(--text-main);margin:4px 0 0;line-height:1.4;">${c.text || c.comment || ''}</p>
+          <p style="font-size:0.84rem;color:var(--text-main);margin:4px 0 0;line-height:1.4;">${escapeHtml(c.text || c.comment || '')}</p>
         </div>
-        <button class="btn btn-sm btn-danger-outline" onclick="handleAdminDeleteReview('${c.videoId}', '${c.id}')" style="border:1px solid #ef4444;color:#ef4444;background:transparent;">
+        <button class="btn btn-sm btn-danger-outline" data-vid="${escapeHtml(c.videoId)}" data-cid="${escapeHtml(c.id)}" onclick="handleAdminDeleteReview(this.dataset.vid, this.dataset.cid)" style="border:1px solid #ef4444;color:#ef4444;background:transparent;">
           Supprimer
         </button>
       </div>
@@ -4334,16 +4343,16 @@ function renderAdminOnlineVideos(videos) {
 
     return `
     <div style="background:var(--bg-card);border:1px solid var(--border-color);border-radius:12px;padding:14px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-      <img src="${thumb}" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'" style="width:110px;height:70px;object-fit:cover;border-radius:8px;cursor:pointer;" onclick="openVideoPlayerModal('${v.id}')">
+      <img src="${escapeHtml(thumb)}" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'" style="width:110px;height:70px;object-fit:cover;border-radius:8px;cursor:pointer;" onclick="openVideoPlayerModal('${escapeHtml(v.id)}')">
       <div style="flex:1;min-width:220px;">
         <h4 style="margin:0 0 4px;font-size:0.95rem;color:var(--text-main);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          ${v.title}
+          ${escapeHtml(v.title)}
           ${v.isDailyFeatured ? '<span style="background:rgba(245,158,11,0.2);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:800;">★ Sélection du Jour</span>' : ''}
           ${v.isVipExclusive ? '<span style="background:rgba(236,72,153,0.2);color:#f43f5e;border:1px solid rgba(236,72,153,0.4);padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:800;">VIP Exclusif</span>' : ''}
         </h4>
         <div style="font-size:0.78rem;color:var(--text-muted);display:flex;gap:8px;flex-wrap:wrap;">
-          <span>Par <strong>${v.authorName}</strong></span>
-          <span>• ${v.region || 'France'}</span>
+          <span>Par <strong>${escapeHtml(v.authorName)}</strong></span>
+          <span>• ${escapeHtml(v.region || 'France')}</span>
           <span>• ${(v.views||0).toLocaleString()} vues</span>
           <span>• ${v.ratingCount && v.ratingCount > 0 && typeof v.rating === 'number' ? `Note ${v.rating.toFixed(1)}/5` : 'Non notée'}</span>
           ${v.createdAt ? `<span>• Déposée le ${formatAdminDateTime(v.createdAt)}</span>` : ''}
@@ -4970,8 +4979,8 @@ async function loadAdminVideos() {
       };
       return `
         <div class="pending-card">
-          <div class="pending-thumb-wrap" onclick="openAdminEditModal('${v.id}')" style="cursor:pointer;" title="Cliquer pour changer la miniature de cette vidéo">
-            <img src="${thumb}" alt="${v.title}" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'">
+          <div class="pending-thumb-wrap" onclick="openAdminEditModal('${escapeHtml(v.id)}')" style="cursor:pointer;" title="Cliquer pour changer la miniature de cette vidéo">
+            <img src="${escapeHtml(thumb)}" alt="${escapeHtml(v.title)}" onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'">
             <div class="thumb-play-mini" title="Changer la miniature">
               
             </div>
@@ -4979,21 +4988,21 @@ async function loadAdminVideos() {
 
           <div class="pending-info">
             <div class="pending-title-row">
-              <h4 style="cursor:pointer;" onclick="openVideoPlayerModal('${v.id}')">${v.title}</h4>
+              <h4 style="cursor:pointer;" onclick="openVideoPlayerModal('${escapeHtml(v.id)}')">${escapeHtml(v.title)}</h4>
               <span class="badge-views-pill" title="Nombre total de vues">${(v.views || 0).toLocaleString()} vues</span>
-              <span class="badge-status-pill ${v.status}">${v.status === 'approved' ? 'Validé' : 'En attente'}</span>
+              <span class="badge-status-pill ${v.status === 'approved' ? 'approved' : 'pending'}">${v.status === 'approved' ? 'Validé' : 'En attente'}</span>
               ${v.isVipExclusive ? '<span class="vip-author-badge" style="background:#f59e0b;color:#000;font-weight:800;">VIP EXCLUSIF</span>' : ''}
               ${v.isVipAuthor ? '<span class="vip-author-badge">Auteur VIP</span>' : ''}
             </div>
             <div class="pending-meta">
-              <span><strong>${v.authorEmail || v.authorName}</strong></span> • 
-              <span>${v.region || 'France'}</span> • 
+              <span><strong>${escapeHtml(v.authorEmail || v.authorName)}</strong></span> • 
+              <span>${escapeHtml(v.region || 'France')}</span> • 
               <span style="color:var(--primary);font-weight:700;">${(v.views || 0).toLocaleString()} vues</span> • 
               <span>${v.ratingCount && v.ratingCount > 0 && typeof v.rating === 'number' ? `Note ${v.rating.toFixed(1)}/5` : 'Non notée'}</span> • 
               <span>${cats.map(c => `<span style="background:rgba(249,115,22,0.12);color:var(--primary);padding:2px 8px;border-radius:6px;font-size:0.75rem;font-weight:700;display:inline-block;margin:2px 4px 2px 0;">#${escapeHtml(getCatBadgeName(c))}</span>`).join('')}</span> • 
               <span>${v.status === 'approved' ? ('Publiée le ' + formatAdminDateTime(v.publishedAt || v.createdAt) + (v.publishedAt && v.createdAt && v.publishedAt !== v.createdAt ? ' • Déposée le ' + formatAdminDateTime(v.createdAt) : '')) : ('Déposée le ' + formatAdminDateTime(v.createdAt))}</span>
             </div>
-            <p class="pending-desc">${v.description || 'Aucune description rédigée.'}</p>
+            <p class="pending-desc">${escapeHtml(v.description || 'Aucune description rédigée.')}</p>
           </div>
 
           <div class="pending-actions">
@@ -5829,12 +5838,12 @@ function filterAndRenderAdminUsers() {
 
     return `
       <div class="admin-user-card ${isUserVip ? 'is-vip-user' : ''}">
-        <div class="user-card-left" style="cursor:pointer;" onclick="openPublicUserProfile('${u.id}')" title="Cliquer pour afficher la fiche profil de ${u.username}">
-          <img src="${u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}" class="user-card-avatar" alt="${u.username}">
+        <div class="user-card-left" style="cursor:pointer;" data-uid="${escapeHtml(u.id)}" onclick="openPublicUserProfile(this.dataset.uid)" title="Cliquer pour afficher la fiche profil de ${escapeHtml(u.username)}">
+          <img src="${escapeHtml(u.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150')}" class="user-card-avatar" alt="${escapeHtml(u.username)}">
           <div class="user-card-details">
             <div class="user-card-header-row">
               <h4 class="user-card-username" style="display:flex; align-items:center; gap:6px;">
-                ${u.username}
+                ${escapeHtml(u.username)}
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="opacity:0.6;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               </h4>
               ${isUserAdmin ? '<span class="admin-badge-pill">Admin</span>' : ''}
@@ -5843,20 +5852,20 @@ function filterAndRenderAdminUsers() {
                 '<span class="badge-free-pill">MEMBRE GRATUIT (FREE)</span>'
               }
             </div>
-            <p class="user-card-email">${u.email}</p>
-            ${u.bio ? `<p class="user-card-bio">"${u.bio.length > 80 ? u.bio.slice(0, 80) + '...' : u.bio}"</p>` : ''}
+            <p class="user-card-email">${escapeHtml(u.email)}</p>
+            ${u.bio ? `<p class="user-card-bio">"${escapeHtml(u.bio.length > 80 ? u.bio.slice(0, 80) + '...' : u.bio)}"</p>` : ''}
             <p class="user-card-status-info ${isUserVip ? 'text-vip-active' : 'text-free-active'}">
-              ${isUserVip ? `Privilèges VIP actifs (${u.vipExpiry || 'Permanent'})` : 'Option standard gratuite (Free)'}
+              ${isUserVip ? `Privilèges VIP actifs (${escapeHtml(u.vipExpiry || 'Permanent')})` : 'Option standard gratuite (Free)'}
             </p>
           </div>
         </div>
 
         <div class="user-card-actions">
-          <button class="btn btn-sm ${isUserVip ? 'btn-secondary' : 'btn-vip-pill'}" onclick="toggleUserVip('${u.id}')" title="${isUserVip ? 'Rétrograder au compte standard Free' : 'Accorder les privilèges VIP à 9,99€'}">
+          <button class="btn btn-sm ${isUserVip ? 'btn-secondary' : 'btn-vip-pill'}" data-uid="${escapeHtml(u.id)}" onclick="toggleUserVip(this.dataset.uid)" title="${isUserVip ? 'Rétrograder au compte standard Free' : 'Accorder les privilèges VIP à 9,99€'}">
             ${isUserVip ? 'Retirer VIP' : 'Passer VIP'}
           </button>
           ${!isUserAdmin ? `
-            <button class="btn btn-sm" onclick="deleteUserByAdmin('${u.id}', '${u.username}')" style="background:#ef4444;color:#fff;border:none;padding:6px 10px;border-radius:6px;font-size:0.75rem;cursor:pointer;" title="Supprimer définitivement cet utilisateur">
+            <button class="btn btn-sm" data-uid="${escapeHtml(u.id)}" data-uname="${escapeHtml(u.username)}" onclick="deleteUserByAdmin(this.dataset.uid, this.dataset.uname)" style="background:#ef4444;color:#fff;border:none;padding:6px 10px;border-radius:6px;font-size:0.75rem;cursor:pointer;" title="Supprimer définitivement cet utilisateur">
               Supprimer
             </button>
           ` : ''}
@@ -7190,10 +7199,10 @@ async function loadCreatorDashboard() {
       ${videos.length === 0 
         ? '<p style="color:var(--text-muted);font-size:0.85rem;">Aucune vidéo publiée.</p>'
         : `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;max-height:260px;overflow-y:auto;">${videos.map(v => `
-          <div style="cursor:pointer;border-radius:8px;overflow:hidden;background:var(--bg-subtle);border:1px solid var(--border-color);" onclick="openVideoPlayerModal('${v.id}')">
-            <img src="${v.thumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'}" style="width:100%;height:75px;object-fit:cover;display:block;">
+          <div style="cursor:pointer;border-radius:8px;overflow:hidden;background:var(--bg-subtle);border:1px solid var(--border-color);" onclick="openVideoPlayerModal('${escapeHtml(v.id)}')">
+            <img src="${escapeHtml(v.thumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300')}" style="width:100%;height:75px;object-fit:cover;display:block;">
             <div style="padding:6px 8px;">
-              <div style="font-size:0.75rem;font-weight:700;color:var(--text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${v.title}</div>
+              <div style="font-size:0.75rem;font-weight:700;color:var(--text-main);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(v.title)}</div>
               <div style="font-size:0.68rem;color:var(--text-muted);">${(v.views||0).toLocaleString()} vues${v.ratingCount && v.ratingCount > 0 && typeof v.rating === 'number' ? ` · Note ${v.rating.toFixed(1)}/5` : ''}</div>
             </div>
           </div>

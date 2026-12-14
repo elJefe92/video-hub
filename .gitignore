@@ -3,6 +3,7 @@ node_modules/
 .env
 .vercel
 .env*
+data.json
 
 # Video uploads: keep heavy raw video formats excluded, allow compact web MP4s
 public/uploads/*.mov

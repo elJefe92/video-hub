@@ -109,8 +109,8 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(express.json({ limit: '4mb' }));
+app.use(express.urlencoded({ extended: true, limit: '4mb' }));
 
 // Automatically sync latest cloud state on every API request across all serverless lambdas
 app.use((req, res, next) => {
@@ -391,6 +391,7 @@ const commentAttempts = new Map();
 const admin2faAttempts = new Map();
 const videoUploadAttempts = new Map();
 const newsletterAttempts = new Map();
+const categoryProposalAttempts = new Map();
 
 // Persistent lockout helper (survives Vercel serverless cold starts)
 function checkPersistentLock(db, key) {
@@ -1986,29 +1987,43 @@ app.get('/api/admin/categories', requireAdmin, async (req, res) => {
 
 // Users propose, Admin approves (proposals from users/guests require admin approval)
 app.post('/api/categories', optionalAuthenticate, async (req, res) => {
+  const isAdmin = req.user && (req.user.role === 'admin' || (req.user.email && req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+  if (!isAdmin) {
+    const clientIp = getClientIp(req);
+    const limitCheck = checkIpRateLimit(categoryProposalAttempts, clientIp, 5, 15 * 60 * 1000, 30 * 60 * 1000);
+    if (!limitCheck.allowed) {
+      return res.status(429).json({ error: `Trop de propositions de catégories. Réessayez dans ${limitCheck.remaining} minute(s).` });
+    }
+    recordIpAttempt(categoryProposalAttempts, clientIp, 5, 30 * 60 * 1000);
+  }
+
   const { name, icon, description, authorName, isDirectAdmin } = req.body;
-  if (!name || !name.trim()) {
+  if (!name || !String(name).trim()) {
     return res.status(400).json({ error: 'Le nom de la catégorie est obligatoire.' });
+  }
+
+  const cleanName = String(name).trim().slice(0, 50);
+  const cleanDescription = String(description || '').trim().slice(0, 200);
+  const id = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_');
+  if (!id) {
+    return res.status(400).json({ error: 'Nom de catégorie invalide.' });
   }
 
   await syncDbFromCloud();
   const db = loadDb();
-  const cleanName = name.trim();
-  const id = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '_');
-  
+
   if ((db.categories || []).some(c => c.id === id || (c.name || '').toLowerCase() === cleanName.toLowerCase())) {
     return res.status(400).json({ error: 'Cette catégorie existe déjà ou est déjà en attente de validation.' });
   }
 
-  const isAdmin = req.user && (req.user.role === 'admin' || (req.user.email && req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com'));
   const shouldApproveDirectly = Boolean(isAdmin && isDirectAdmin);
-  const creatorName = req.user ? req.user.username : (authorName ? authorName.trim() : 'Visiteur');
+  const creatorName = req.user ? req.user.username : (authorName ? String(authorName).trim().slice(0, 40) : 'Visiteur');
 
   const newCat = {
     id,
     name: cleanName,
-    icon: icon || '',
-    description: (description || '').trim(),
+    icon: String(icon || '').trim().slice(0, 16),
+    description: cleanDescription,
     createdBy: creatorName,
     createdById: req.user ? req.user.id : null,
     status: shouldApproveDirectly ? 'approved' : 'pending',
@@ -2406,6 +2421,14 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
   const db = loadDb();
   let video = (db.videos || []).find(v => v.id === req.params.id);
   if (!video) return res.status(404).json({ error: 'Vidéo introuvable.' });
+
+  if (video.status !== 'approved') {
+    const isAdminUser = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+    const isAuthorUser = Boolean(req.user && video.authorId && video.authorId === req.user.id);
+    if (!isAdminUser && !isAuthorUser) {
+      return res.status(404).json({ error: 'Vidéo introuvable.' });
+    }
+  }
   video = resolveVideoThumbnail(video);
 
   // Enrich with creator badge and voter's existing rating (by user ID or session)
@@ -2589,8 +2612,9 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
     previewAnimationUrl
   } = req.body;
 
-  if (!videoId) {
-    return res.status(400).json({ error: 'Identifiant vidéo Bunny manquant.' });
+  const cleanBunnyVideoId = String(videoId || '').trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanBunnyVideoId)) {
+    return res.status(400).json({ error: 'Identifiant vidéo Bunny invalide.' });
   }
 
   const resolvedEmail = (req.user ? req.user.email : (uploaderEmail || email || '')).trim().toLowerCase();
@@ -2622,14 +2646,18 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
 
   const finalTitle = (title || '').trim() || `Vidéo partagée depuis ${resolvedRegion}`;
 
-  let thumbnail = thumbnailUrl;
+  const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
+  const customCdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || '').trim();
+  const hlsHost = customCdn || `vz-${libraryId}.b-cdn.net`;
+
+  let thumbnail = `https://${hlsHost}/${cleanBunnyVideoId}/thumbnail.jpg`;
   if (customThumbnailBase64 && customThumbnailBase64.startsWith('data:image')) {
     if (validateSafeBase64Image(customThumbnailBase64, 2 * 1024 * 1024)) {
-      const bunnyThumb = await uploadThumbnailToBunnyStream(videoId, customThumbnailBase64);
+      const bunnyThumb = await uploadThumbnailToBunnyStream(cleanBunnyVideoId, customThumbnailBase64);
       if (bunnyThumb) {
         thumbnail = bunnyThumb;
       } else {
-        const uploadedThumb = await uploadBase64ToSupabaseStorage('thumbnails', customThumbnailBase64, 'thumb_' + videoId);
+        const uploadedThumb = await uploadBase64ToSupabaseStorage('thumbnails', customThumbnailBase64, 'thumb_' + cleanBunnyVideoId);
         if (uploadedThumb) {
           thumbnail = uploadedThumb;
         } else if (validateSafeBase64Image(customThumbnailBase64, 350 * 1024)) {
@@ -2654,20 +2682,16 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
   const rawAuthorAvatar = req.user ? req.user.avatar : `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(authorName)}`;
   const authorAvatar = (rawAuthorAvatar && !String(rawAuthorAvatar).startsWith('data:')) ? rawAuthorAvatar : null;
 
-  const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
-  const customCdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || '').trim();
-  const hlsHost = customCdn || `vz-${libraryId}.b-cdn.net`;
-
   const newVideo = {
     id: 'vid_' + Date.now(),
     title: finalTitle,
     description: (description || '').trim(),
-    videoUrl: directPlayUrl || `https://${hlsHost}/${videoId}/playlist.m3u8`,
-    thumbnail: thumbnail || `https://${hlsHost}/${videoId}/thumbnail.jpg`,
+    videoUrl: `https://${hlsHost}/${cleanBunnyVideoId}/playlist.m3u8`,
+    thumbnail,
     isBunnyStream: true,
-    bunnyVideoId: videoId,
-    iframeUrl: iframeUrl || `https://iframe.mediadelivery.net/embed/${libraryId}/${videoId}?autoplay=false&preload=true`,
-    previewAnimationUrl: previewAnimationUrl || `https://${hlsHost}/${videoId}/preview.webp`,
+    bunnyVideoId: cleanBunnyVideoId,
+    iframeUrl: `https://iframe.mediadelivery.net/embed/${libraryId}/${cleanBunnyVideoId}?autoplay=false&preload=true`,
+    previewAnimationUrl: `https://${hlsHost}/${cleanBunnyVideoId}/preview.webp`,
     authorId: req.user ? req.user.id : 'guest_' + Date.now(),
     authorName,
     authorEmail: resolvedEmail,

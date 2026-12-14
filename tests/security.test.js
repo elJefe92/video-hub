@@ -114,3 +114,35 @@ test('Security hardening: comment XSS escaped, avatarBase64 validated, upload ra
   assert.match(serverSrc, /Cette adresse e-mail appartient déjà à un compte membre/);
   assert.equal(serverSrc.includes('needsPasswordRebind'), false);
 });
+
+test('Security audit fixes S1-S6: admin XSS escaped, pending video access gated, Bunny UUID & URLs server-built, category rate-limit, 4mb JSON limit, data.json gitignored', () => {
+  const appJsSrc = fs.readFileSync(path.join(ROOT, 'public/js/app.js'), 'utf8');
+  const gitignoreSrc = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
+
+  // S1: Admin XSS escaping & safe href validation
+  assert.match(appJsSrc, /function sanitizeSafeHref\(/);
+  assert.match(appJsSrc, /\$\{escapeHtml\(r\.reason\)\}/);
+  assert.match(appJsSrc, /\$\{escapeHtml\(m\.message\)\}/);
+  assert.match(appJsSrc, /\$\{escapeHtml\(c\.text \|\| c\.comment \|\| ''\)\}/);
+  assert.match(appJsSrc, /deleteUserByAdmin\(this\.dataset\.uid,\s*this\.dataset\.uname\)/);
+
+  // S2: Pending video blocked on public GET /api/videos/:id
+  const getVideoBlock = serverSrc.match(/app\.get\('\/api\/videos\/:id'[\s\S]*?res\.json\(\{/);
+  assert.ok(getVideoBlock);
+  assert.match(getVideoBlock[0], /if \(video\.status !== 'approved'\)/);
+
+  // S3: Bunny complete validates UUID and builds URLs strictly server-side
+  const bunnyCompleteBlock = serverSrc.match(/app\.post\('\/api\/videos\/bunny-complete'[\s\S]*?const newVideo = \{[\s\S]*?\};/);
+  assert.ok(bunnyCompleteBlock);
+  assert.match(bunnyCompleteBlock[0], /\[0-9a-f\]\{8\}-\[0-9a-f\]\{4\}/i);
+  assert.doesNotMatch(bunnyCompleteBlock[0], /videoUrl:\s*directPlayUrl/);
+
+  // S4: Category proposal rate limit & length caps
+  assert.match(serverSrc, /checkIpRateLimit\(categoryProposalAttempts/);
+
+  // S5: data.json ignored in .gitignore
+  assert.match(gitignoreSrc, /^data\.json$/m);
+
+  // S6: JSON body limit tightened to 4mb
+  assert.match(serverSrc, /express\.json\(\{\s*limit:\s*'4mb'\s*\}\)/);
+});
