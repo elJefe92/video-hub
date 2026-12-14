@@ -134,3 +134,13 @@ test('Discreet Newsletter Popup: API subscription, cloud sync, neutral subject, 
   assert.match(indexHtmlSrc, /id="newsletterPopupModal"/);
   assert.match(appJsSrc, /async function handleNewsletterSubscribe\(/);
 });
+
+test('Admin thumbnail edit persists via Bunny Stream binary upload with data URI fallback (never ephemeral /uploads/)', () => {
+  assert.match(serverSrc, /async function uploadThumbnailToBunnyStream\(/);
+  assert.match(serverSrc, /'Content-Type': 'application\/octet-stream'/);
+  assert.match(serverSrc, /!copy\.thumbnail\.startsWith\('data:'\)/);
+  const putAdminVideoBlock = serverSrc.match(/app\.put\('\/api\/admin\/videos\/:id'[\s\S]*?res\.json\(\{ message: 'Vidéo et miniature/);
+  assert.ok(putAdminVideoBlock);
+  assert.match(putAdminVideoBlock[0], /uploadThumbnailToBunnyStream\(video\.bunnyVideoId,\s*thumbnail\)/);
+  assert.doesNotMatch(putAdminVideoBlock[0], /video\.thumbnail\s*=\s*`\/uploads\//);
+});

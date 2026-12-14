@@ -149,15 +149,22 @@ function captureFrameAtTime(video, time) {
       clearTimeout(timeout);
       video.removeEventListener('seeked', onSeeked);
       try {
+        let width = video.videoWidth || 640;
+        let height = video.videoHeight || 360;
+        if (width > 960 || height > 540) {
+          const ratio = Math.min(960 / width, 540 / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
         const canvas = document.createElement('canvas');
-        canvas.width = video.videoWidth || 640;
-        canvas.height = video.videoHeight || 360;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
         canvas.toBlob((blob) => {
           resolve({ dataUrl, blob });
-        }, 'image/jpeg', 0.85);
+        }, 'image/jpeg', 0.82);
       } catch (e) {
         reject(e);
       }

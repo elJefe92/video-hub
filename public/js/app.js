@@ -5465,7 +5465,7 @@ async function handleAdminCustomThumbPick(input) {
   const thumbStatusBadge = document.getElementById('adminThumbStatusBadge');
   if (thumbStatusBadge) thumbStatusBadge.textContent = 'Optimisation de la miniature...';
 
-  const dataUrl = await compressImageToDataUrl(file, 1280, 720, 0.82);
+  const dataUrl = await compressImageToDataUrl(file, 960, 540, 0.80);
   if (!dataUrl) {
     showToast('Erreur lors de la lecture de l\'image.');
     return;
@@ -5555,37 +5555,52 @@ async function captureAdminVideoCurrentFrame() {
   let dataUrl = null;
   const curTime = Math.max(0, video.currentTime || 0);
 
-  // 1. Try direct canvas capture from scrubber video element
+  // 1. Try direct canvas capture from scrubber video element (capped at 960x540 for fast upload & Bunny/fallback compatibility)
   if (video.videoWidth && video.videoHeight) {
     try {
+      let width = video.videoWidth;
+      let height = video.videoHeight;
+      if (width > 960 || height > 540) {
+        const ratio = Math.min(960 / width, 540 / height);
+        width = Math.round(width * ratio);
+        height = Math.round(height * ratio);
+      }
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      canvas.width = width;
+      canvas.height = height;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.82);
     } catch (e) {
       console.warn('[Admin Thumbnail] Direct canvas capture failed, attempting offscreen capture:', e);
     }
   }
 
-  // 2. If direct canvas extraction failed (e.g. CORS/tainted in Safari/HLS), capture via offscreen video
+  // 2. If direct canvas extraction failed (e.g. CORS/tainted in Safari/HLS), capture via offscreen video (prefer MP4/original over HLS)
   if (!dataUrl) {
-    const videoUrl = video.currentSrc || video.src || (window._currentEditingVideo && window._currentEditingVideo.videoUrl);
-    if (videoUrl) {
+    const rawUrl = (window._currentEditingVideo && window._currentEditingVideo.videoUrl) || video.currentSrc || video.src;
+    const candidateUrls = [];
+    if (rawUrl && rawUrl.includes('/playlist.m3u8')) {
+      candidateUrls.push(rawUrl.replace('/playlist.m3u8', '/play_720p.mp4'));
+      candidateUrls.push(rawUrl.replace('/playlist.m3u8', '/original'));
+    }
+    if (rawUrl) candidateUrls.push(rawUrl);
+
+    for (const candidateUrl of candidateUrls) {
       try {
         const offVideo = document.createElement('video');
         offVideo.crossOrigin = 'anonymous';
         offVideo.muted = true;
         offVideo.playsInline = true;
         offVideo.preload = 'auto';
-        offVideo.src = videoUrl;
+        offVideo.src = candidateUrl;
         const frameData = await captureFrameAtTime(offVideo, curTime);
         if (frameData && frameData.dataUrl) {
           dataUrl = frameData.dataUrl;
+          break;
         }
       } catch (e2) {
-        console.error('[Admin Thumbnail] Offscreen capture failed:', e2);
+        console.warn('[Admin Thumbnail] Offscreen capture failed for', candidateUrl, e2);
       }
     }
   }
@@ -5733,6 +5748,8 @@ async function saveAdminVideoEdit(e) {
       currentPlayingVideo.vipPreviewDuration = vipPreviewDuration;
       if (data.video && data.video.thumbnail) {
         currentPlayingVideo.thumbnail = data.video.thumbnail;
+        const modalPlayer = document.getElementById('modalVideoPlayer');
+        if (modalPlayer) modalPlayer.poster = data.video.thumbnail;
       }
 
       const modalTitle = document.getElementById('modalVideoTitle');

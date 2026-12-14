@@ -2140,11 +2140,73 @@ function resolveVideoThumbnail(v) {
       copy.thumbnail = `https://${hlsHost}/${copy.bunnyVideoId}/thumbnail.jpg`;
     }
   }
-  if (copy.thumbnail && copy.updatedAt && !copy.thumbnail.includes('?v=') && !copy.thumbnail.includes('&v=')) {
+  if (copy.thumbnail && copy.updatedAt && !copy.thumbnail.startsWith('data:') && !copy.thumbnail.includes('?v=') && !copy.thumbnail.includes('&v=')) {
     const sep = copy.thumbnail.includes('?') ? '&' : '?';
     copy.thumbnail = `${copy.thumbnail}${sep}v=${new Date(copy.updatedAt).getTime()}`;
   }
   return copy;
+}
+
+async function uploadThumbnailToBunnyStream(bunnyVideoId, base64DataUrl) {
+  const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
+  const apiKey = (process.env.BUNNY_STREAM_API_KEY || '').trim();
+  const customCdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || '').trim();
+  const hlsHost = customCdn || (libraryId ? `vz-${libraryId}.b-cdn.net` : '');
+  if (!bunnyVideoId || !libraryId || !apiKey || !hlsHost) return null;
+
+  const matches = String(base64DataUrl || '').match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!matches || matches.length !== 3) return null;
+
+  const buffer = Buffer.from(matches[2], 'base64');
+  if (!buffer.length || buffer.length > 2 * 1024 * 1024) return null;
+
+  try {
+    const postRes = await fetch(`https://video.bunnycdn.com/library/${libraryId}/videos/${encodeURIComponent(bunnyVideoId)}/thumbnail`, {
+      method: 'POST',
+      headers: {
+        'AccessKey': apiKey,
+        'Content-Type': 'application/octet-stream',
+        'accept': 'application/json'
+      },
+      body: buffer
+    });
+
+    if (!postRes.ok) {
+      const errText = await postRes.text().catch(() => '');
+      console.error('[Bunny Set Thumbnail Error]:', postRes.status, errText);
+      return null;
+    }
+
+    let thumbFileName = 'thumbnail.jpg';
+    try {
+      const metaRes = await fetch(`https://video.bunnycdn.com/library/${libraryId}/videos/${encodeURIComponent(bunnyVideoId)}`, {
+        headers: { 'AccessKey': apiKey, 'accept': 'application/json' }
+      });
+      if (metaRes.ok) {
+        const meta = await metaRes.json();
+        if (meta && meta.thumbnailFileName) {
+          thumbFileName = meta.thumbnailFileName;
+        }
+      }
+    } catch (e) {}
+
+    const candidateUrl = `https://${hlsHost}/${bunnyVideoId}/${thumbFileName}?v=${Date.now()}`;
+    try {
+      const verifyRes = await fetch(candidateUrl, {
+        method: 'HEAD',
+        headers: { 'Referer': 'https://www.revedeq.fr/' }
+      });
+      if (!verifyRes.ok) {
+        console.warn('[Bunny Set Thumbnail Verify Warning]:', verifyRes.status, candidateUrl);
+        return null;
+      }
+    } catch (e) {}
+
+    return candidateUrl;
+  } catch (err) {
+    console.error('[Bunny Set Thumbnail Exception]:', err);
+    return null;
+  }
 }
 
 // ---------------- VIDEOS & EXPLORER ROUTES ----------------
@@ -2561,9 +2623,20 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
   const finalTitle = (title || '').trim() || `Vidéo partagée depuis ${resolvedRegion}`;
 
   let thumbnail = thumbnailUrl;
-  if (customThumbnailBase64 && customThumbnailBase64.startsWith('data:')) {
-    const uploadedThumb = await uploadBase64ToSupabaseStorage('thumbnails', customThumbnailBase64, 'thumb_' + videoId);
-    if (uploadedThumb) thumbnail = uploadedThumb;
+  if (customThumbnailBase64 && customThumbnailBase64.startsWith('data:image')) {
+    if (validateSafeBase64Image(customThumbnailBase64, 2 * 1024 * 1024)) {
+      const bunnyThumb = await uploadThumbnailToBunnyStream(videoId, customThumbnailBase64);
+      if (bunnyThumb) {
+        thumbnail = bunnyThumb;
+      } else {
+        const uploadedThumb = await uploadBase64ToSupabaseStorage('thumbnails', customThumbnailBase64, 'thumb_' + videoId);
+        if (uploadedThumb) {
+          thumbnail = uploadedThumb;
+        } else if (validateSafeBase64Image(customThumbnailBase64, 350 * 1024)) {
+          thumbnail = customThumbnailBase64;
+        }
+      }
+    }
   }
 
   await syncDbFromCloud(true);
@@ -3801,37 +3874,41 @@ app.put('/api/admin/videos/:id', requireAdmin, async (req, res) => {
   // Process and save thumbnail captured or uploaded by admin
   if (thumbnail && typeof thumbnail === 'string') {
     if (thumbnail.startsWith('data:image')) {
+      if (!validateSafeBase64Image(thumbnail, 2 * 1024 * 1024)) {
+        return res.status(400).json({ error: 'Format ou taille de miniature invalide (JPG, PNG ou WebP, 2 Mo max).' });
+      }
       try {
-        const thumbFilename = `thumb_admin_${video.id}_${Date.now()}`;
-        const supabaseThumb = await uploadBase64ToSupabaseStorage('thumbnails', thumbnail, thumbFilename);
-        if (supabaseThumb) {
-          video.thumbnail = supabaseThumb;
-
-          // If Bunny Stream is configured for this video, update Bunny's thumbnail too
-          if (video.bunnyVideoId) {
+        let savedThumbUrl = null;
+        if (video.bunnyVideoId) {
+          savedThumbUrl = await uploadThumbnailToBunnyStream(video.bunnyVideoId, thumbnail);
+        }
+        if (!savedThumbUrl) {
+          const thumbFilename = `thumb_admin_${video.id}_${Date.now()}`;
+          savedThumbUrl = await uploadBase64ToSupabaseStorage('thumbnails', thumbnail, thumbFilename);
+          if (savedThumbUrl && video.bunnyVideoId) {
             const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
             const apiKey = (process.env.BUNNY_STREAM_API_KEY || '').trim();
             if (libraryId && apiKey) {
-              fetch(`https://video.bunnycdn.com/library/${libraryId}/videos/${video.bunnyVideoId}/thumbnail?thumbnailUrl=${encodeURIComponent(supabaseThumb)}`, {
+              fetch(`https://video.bunnycdn.com/library/${libraryId}/videos/${video.bunnyVideoId}/thumbnail?thumbnailUrl=${encodeURIComponent(savedThumbUrl)}`, {
                 method: 'POST',
                 headers: { 'AccessKey': apiKey }
               }).catch(err => console.error('[Bunny Set Thumbnail Error]:', err));
             }
           }
+        }
+        if (savedThumbUrl) {
+          video.thumbnail = savedThumbUrl;
+        } else if (validateSafeBase64Image(thumbnail, 350 * 1024)) {
+          // Persistent fallback when Bunny CDN thumbnail is unavailable (e.g. video not yet transcoded)
+          video.thumbnail = thumbnail;
         } else {
-          const matches = thumbnail.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-          if (matches && matches.length === 3) {
-            const buffer = Buffer.from(matches[2], 'base64');
-            const filename = `thumb_admin_${Date.now()}_${Math.random().toString(36).substring(2, 6)}.jpg`;
-            const filepath = path.join(uploadsDir, filename);
-            fs.writeFileSync(filepath, buffer);
-            video.thumbnail = `/uploads/${filename}`;
-          }
+          return res.status(400).json({ error: 'Impossible d\'enregistrer cette miniature (image trop lourde pour le mode de secours, compressez-la sous 350 Ko).' });
         }
       } catch (e) {
         console.error('Error saving base64 thumbnail:', e);
+        return res.status(500).json({ error: 'Erreur serveur lors de l\'enregistrement de la miniature.' });
       }
-    } else if (thumbnail.trim()) {
+    } else if (thumbnail.trim() && !thumbnail.trim().startsWith('/uploads/')) {
       video.thumbnail = thumbnail.trim();
     }
   }
