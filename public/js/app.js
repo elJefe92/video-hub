@@ -1805,6 +1805,16 @@ function getVoterSessionId() {
 
 window._currentHlsInstance = null;
 
+function formatAdminDateTime(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  const datePart = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const timePart = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', 'h');
+  return `${datePart} à ${timePart}`;
+}
+window.formatAdminDateTime = formatAdminDateTime;
+
 function attachVideoSource(player, playUrl) {
   if (!player || !playUrl) return;
   if (window._currentHlsInstance) {
@@ -1813,17 +1823,30 @@ function attachVideoSource(player, playUrl) {
   }
 
   const isHls = /\.m3u8($|\?)/i.test(playUrl);
+  const fallbacks = [];
+  if (playUrl && playUrl.includes('/playlist.m3u8')) {
+    fallbacks.push(playUrl.replace('/playlist.m3u8', '/play_720p.mp4'));
+    fallbacks.push(playUrl.replace('/playlist.m3u8', '/original'));
+  }
+  let fallbackIndex = 0;
 
-  const fallbackToMp4 = () => {
-    if (playUrl && playUrl.includes('/playlist.m3u8')) {
-      const mp4Url = playUrl.replace('/playlist.m3u8', '/play_720p.mp4');
-      if (player.src !== mp4Url) {
-        console.log('Basculement automatique vers la source MP4 Bunny:', mp4Url);
-        player.src = mp4Url;
-        player.load();
-        player.play().catch(() => {});
-      }
+  const tryNextFallback = () => {
+    if (window._currentHlsInstance) {
+      try { window._currentHlsInstance.destroy(); } catch (e) {}
+      window._currentHlsInstance = null;
     }
+    if (fallbackIndex >= fallbacks.length) {
+      player.onerror = null;
+      return;
+    }
+    const nextUrl = fallbacks[fallbackIndex++];
+    console.log('Basculement automatique vers une source vidéo de secours:', nextUrl);
+    player.onerror = () => {
+      tryNextFallback();
+    };
+    player.src = nextUrl;
+    player.load();
+    player.play().catch(() => {});
   };
 
   if (isHls && !player.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
@@ -1835,17 +1858,17 @@ function attachVideoSource(player, playUrl) {
     hls.attachMedia(player);
     hls.on(window.Hls.Events.ERROR, (event, data) => {
       if (data.fatal) {
-        console.warn('HLS Fatal Error, fallback MP4:', data);
-        fallbackToMp4();
+        console.warn('HLS Fatal Error, tentative source de secours:', data);
+        tryNextFallback();
       }
     });
     window._currentHlsInstance = hls;
   } else {
-    player.src = playUrl;
     player.onerror = () => {
-      console.warn('Erreur lecture native Safari, tentative MP4 direct...');
-      fallbackToMp4();
+      console.warn('Erreur lecture native, tentative source de secours...');
+      tryNextFallback();
     };
+    player.src = playUrl;
     player.load();
   }
 }
@@ -2105,11 +2128,21 @@ async function openVideoPlayerModal(videoId) {
   }
 
   if (dateEl) {
-    const rawPubDate = video.publishedAt || video.createdAt;
-    const formattedPub = rawPubDate
-      ? new Date(rawPubDate).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
-      : '';
-    dateEl.textContent = formattedPub ? `Publiée le ${formattedPub}` : formatTimeAgo(rawPubDate);
+    const isAdminUser = typeof AUTH !== 'undefined' && AUTH.isAdmin && AUTH.isAdmin();
+    if (isAdminUser) {
+      if (video.status === 'pending') {
+        dateEl.textContent = `En attente • Déposée le ${formatAdminDateTime(video.createdAt)}`;
+      } else {
+        const pubText = formatAdminDateTime(video.publishedAt || video.createdAt);
+        dateEl.textContent = pubText ? `Publiée le ${pubText}` : formatTimeAgo(video.publishedAt || video.createdAt);
+      }
+    } else {
+      const rawPubDate = video.publishedAt || video.createdAt;
+      const formattedPub = rawPubDate
+        ? new Date(rawPubDate).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        : '';
+      dateEl.textContent = formattedPub ? `Publiée le ${formattedPub}` : formatTimeAgo(rawPubDate);
+    }
   }
   const viewsPill = document.getElementById('modalVideoViewsPill') || (viewsEl ? viewsEl.closest('.modal-meta-pill') : null);
   if (viewsPill) {
@@ -4313,6 +4346,8 @@ function renderAdminOnlineVideos(videos) {
           <span>• ${v.region || 'France'}</span>
           <span>• ${(v.views||0).toLocaleString()} vues</span>
           <span>• ${v.ratingCount && v.ratingCount > 0 && typeof v.rating === 'number' ? `Note ${v.rating.toFixed(1)}/5` : 'Non notée'}</span>
+          ${v.createdAt ? `<span>• Déposée le ${formatAdminDateTime(v.createdAt)}</span>` : ''}
+          ${v.publishedAt && v.publishedAt !== v.createdAt ? `<span>• Publiée le ${formatAdminDateTime(v.publishedAt)}</span>` : ''}
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -4956,12 +4991,13 @@ async function loadAdminVideos() {
               <span style="color:var(--primary);font-weight:700;">${(v.views || 0).toLocaleString()} vues</span> • 
               <span>${v.ratingCount && v.ratingCount > 0 && typeof v.rating === 'number' ? `Note ${v.rating.toFixed(1)}/5` : 'Non notée'}</span> • 
               <span>${cats.map(c => `<span style="background:rgba(249,115,22,0.12);color:var(--primary);padding:2px 8px;border-radius:6px;font-size:0.75rem;font-weight:700;display:inline-block;margin:2px 4px 2px 0;">#${escapeHtml(getCatBadgeName(c))}</span>`).join('')}</span> • 
-              <span>${v.status === 'approved' ? 'Publiée le ' + new Date(v.publishedAt || v.createdAt).toLocaleDateString('fr-FR') : 'Déposée le ' + new Date(v.createdAt).toLocaleDateString('fr-FR')}</span>
+              <span>${v.status === 'approved' ? ('Publiée le ' + formatAdminDateTime(v.publishedAt || v.createdAt) + (v.publishedAt && v.createdAt && v.publishedAt !== v.createdAt ? ' • Déposée le ' + formatAdminDateTime(v.createdAt) : '')) : ('Déposée le ' + formatAdminDateTime(v.createdAt))}</span>
             </div>
             <p class="pending-desc">${v.description || 'Aucune description rédigée.'}</p>
           </div>
 
           <div class="pending-actions">
+            <button class="btn btn-sm btn-secondary" onclick="openVideoPlayerModal('${v.id}')" title="Visionner cette vidéo">Voir</button>
             ${v.status === 'pending' ? `
               <button class="btn btn-sm btn-success" onclick="approveVideo('${v.id}', event)">Valider</button>
             ` : ''}
@@ -5301,7 +5337,7 @@ async function openAdminEditModal(videoId) {
   }
   if (thumbStatusBadge) thumbStatusBadge.textContent = 'Miniature actuelle';
 
-  // Load video player for frame grabbing (with HLS support)
+  // Load video player for frame grabbing (with HLS + MP4/original fallback support)
   const scrubberVideo = document.getElementById('adminScrubVideoPlayer');
   if (scrubberVideo) {
     scrubberVideo.crossOrigin = 'anonymous';
@@ -5309,13 +5345,37 @@ async function openAdminEditModal(videoId) {
       window._adminHlsInstance.destroy();
       window._adminHlsInstance = null;
     }
+    const adminFallbacks = [];
+    if (v.videoUrl && v.videoUrl.includes('/playlist.m3u8')) {
+      adminFallbacks.push(v.videoUrl.replace('/playlist.m3u8', '/play_720p.mp4'));
+      adminFallbacks.push(v.videoUrl.replace('/playlist.m3u8', '/original'));
+    }
+    let adminFbIdx = 0;
+    const tryAdminFallback = () => {
+      if (window._adminHlsInstance) {
+        try { window._adminHlsInstance.destroy(); } catch (e) {}
+        window._adminHlsInstance = null;
+      }
+      if (adminFbIdx >= adminFallbacks.length) {
+        scrubberVideo.onerror = null;
+        return;
+      }
+      const nextUrl = adminFallbacks[adminFbIdx++];
+      scrubberVideo.onerror = tryAdminFallback;
+      scrubberVideo.src = nextUrl;
+      scrubberVideo.load();
+    };
     const isHls = /\.m3u8($|\?)/i.test(v.videoUrl);
     if (isHls && !scrubberVideo.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
       const hls = new window.Hls({ enableWorker: true });
       hls.loadSource(v.videoUrl);
       hls.attachMedia(scrubberVideo);
+      hls.on(window.Hls.Events.ERROR, (event, data) => {
+        if (data.fatal) tryAdminFallback();
+      });
       window._adminHlsInstance = hls;
     } else {
+      scrubberVideo.onerror = tryAdminFallback;
       scrubberVideo.src = v.videoUrl;
       scrubberVideo.load();
     }
@@ -5431,6 +5491,21 @@ async function generateAdminVideoThumbnails(videoUrl) {
   video.preload = 'auto';
   video.muted = true;
   video.playsInline = true;
+  const thumbFallbacks = [];
+  if (videoUrl && videoUrl.includes('/playlist.m3u8')) {
+    thumbFallbacks.push(videoUrl.replace('/playlist.m3u8', '/play_720p.mp4'));
+    thumbFallbacks.push(videoUrl.replace('/playlist.m3u8', '/original'));
+  }
+  let thumbFbIdx = 0;
+  video.onerror = () => {
+    if (thumbFbIdx >= thumbFallbacks.length) {
+      video.onerror = null;
+      gallery.innerHTML = '<div style="color:var(--text-muted);font-size:0.82rem;grid-column:1/-1;">Utilisez le lecteur ci-dessus pour capturer une miniature à la seconde voulue.</div>';
+      return;
+    }
+    video.src = thumbFallbacks[thumbFbIdx++];
+    video.load();
+  };
   video.src = videoUrl;
 
   video.onloadeddata = async () => {
