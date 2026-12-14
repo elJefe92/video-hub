@@ -1422,7 +1422,7 @@ function handleCategorySearch(val) {
             <div class="cat-suggestion-item" onclick="selectCategoryFromSearch('${escapeHtml(c.id)}')">
               <span style="display:flex;align-items:center;gap:6px;">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 9h16M4 15h16M10 3L8 21M16 3l-2 18"/></svg>
-                #${highlightSearchMatch(c.name, query)}
+                ${highlightSearchMatch(c.name, query)}
               </span>
               <span class="cat-suggestion-count">Catégorie</span>
             </div>
@@ -7252,10 +7252,15 @@ setTimeout(() => {
 // ============================================================
 // CONSENTEMENT DES COOKIES
 // ============================================================
+const COOKIE_CONSENT_ENABLED = false; // Réactiver lorsque des cookies pub/analytics tiers seront ajoutés
 function initCookieConsent() {
-  const choice = localStorage.getItem('vh_cookie_consent');
   const banner = document.getElementById('cookieConsentBanner');
   if (!banner) return;
+  if (!COOKIE_CONSENT_ENABLED) {
+    banner.classList.add('hidden');
+    return;
+  }
+  const choice = localStorage.getItem('vh_cookie_consent');
   if (!choice) {
     // Afficher avec un léger délai pour ne pas être intrusif
     setTimeout(() => banner.classList.remove('hidden'), 1200);
