@@ -207,8 +207,16 @@ async function uploadBase64ToSupabaseStorage(bucket, base64Data, filename) {
 }
 
 app.get('/api/debug-supabase', requireAdmin, async (req, res) => {
+  const smtpInfo = {
+    host: (process.env.SMTP_HOST || '').trim() || null,
+    port: (process.env.SMTP_PORT || '465').trim(),
+    user: (process.env.SMTP_USER || '').trim() || null,
+    from: (process.env.SMTP_FROM || '').trim() || null,
+    hasPass: Boolean((process.env.SMTP_PASS || '').replace(/\s+/g, '')),
+    lastSmtpError
+  };
   if (!supabase) {
-    return res.json({ supabaseConfigured: false, envUrl: !!process.env.SUPABASE_URL, envKey: !!process.env.SUPABASE_SERVICE_ROLE_KEY });
+    return res.json({ supabaseConfigured: false, envUrl: !!process.env.SUPABASE_URL, envKey: !!process.env.SUPABASE_SERVICE_ROLE_KEY, smtp: smtpInfo });
   }
   try {
     const { data: buckets, error: bErr } = await supabase.storage.listBuckets();
@@ -227,17 +235,20 @@ app.get('/api/debug-supabase', requireAdmin, async (req, res) => {
 
 // Mail Transporter for Welcome & Notification Emails
 let mailTransporter = null;
+let lastSmtpError = null;
 
 function getMailTransporter() {
   if (mailTransporter) return mailTransporter;
 
-  const smtpHost = process.env.SMTP_HOST;
-  const smtpPort = parseInt(process.env.SMTP_PORT || '465', 10);
-  const smtpSecure = process.env.SMTP_SECURE !== undefined ? (process.env.SMTP_SECURE === 'true') : (smtpPort === 465);
-  const smtpUser = process.env.SMTP_USER || process.env.EMAIL_USER || 'ia.project.pro2k26@gmail.com';
+  const smtpHost = (process.env.SMTP_HOST || '').trim();
+  const smtpPort = parseInt((process.env.SMTP_PORT || '465').trim(), 10) || 465;
+  const rawSecure = (process.env.SMTP_SECURE || '').trim().toLowerCase();
+  const smtpSecure = rawSecure !== '' ? (rawSecure === 'true') : (smtpPort === 465);
+  const smtpUser = (process.env.SMTP_USER || process.env.EMAIL_USER || 'ia.project.pro2k26@gmail.com').trim();
   const smtpPass = (process.env.SMTP_PASS || process.env.EMAIL_PASS || process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
 
   if (!smtpPass) {
+    lastSmtpError = { code: 'MISSING_SMTP_PASS', message: 'SMTP_PASS manquant', at: new Date().toISOString() };
     console.warn('[Mailer Warning] SMTP_PASS / GMAIL_APP_PASSWORD manquant, envoi d\'e-mail désactivé.');
     return null;
   }
@@ -271,7 +282,7 @@ function getMailTransporter() {
 
 async function sendRobustEmail({ to, subject, html, text, replyTo, category, fromName, unsubscribeUrl }) {
   if (!to) return false;
-  const senderAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'ia.project.pro2k26@gmail.com';
+  const senderAddress = (process.env.SMTP_FROM || process.env.SMTP_USER || 'ia.project.pro2k26@gmail.com').trim();
   const transporter = getMailTransporter();
   if (!transporter) return false;
   const domainPart = senderAddress.includes('@') ? senderAddress.split('@')[1] : 'revedeq.fr';
@@ -283,7 +294,7 @@ async function sendRobustEmail({ to, subject, html, text, replyTo, category, fro
   const mailOptions = {
     from: `"${fromName || 'Rêve de Q Support'}" <${senderAddress}>`,
     to: to.trim(),
-    replyTo: replyTo || senderAddress,
+    replyTo: (replyTo || senderAddress).trim(),
     subject: subject,
     html: html,
     text: text || html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
@@ -301,9 +312,19 @@ async function sendRobustEmail({ to, subject, html, text, replyTo, category, fro
 
   try {
     await transporter.sendMail(mailOptions);
+    lastSmtpError = null;
     console.log(`[Email Delivered] ${subject} successfully sent to ${to}`);
     return true;
   } catch (err) {
+    mailTransporter = null;
+    lastSmtpError = {
+      code: err.code || null,
+      responseCode: err.responseCode || null,
+      message: String(err.message || '').slice(0, 200),
+      host: (process.env.SMTP_HOST || '').trim() || 'gmail',
+      port: (process.env.SMTP_PORT || '465').trim(),
+      at: new Date().toISOString()
+    };
     console.error(`[Email Delivery Error] Failed sending to ${to}:`, err.message);
     // Automatic fallback to backup transporter only if GMAIL_APP_PASSWORD is configured
     const backupPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '');
