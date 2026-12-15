@@ -460,7 +460,7 @@ function switchTab(tabName, shouldPushHistory = true) {
     signaler: 'Signaler un Contenu - Rêve de Q',
     'protection-mineurs': 'Protection des Mineurs (CSAM) - Rêve de Q',
     'proposer-categorie': 'Proposer une Catégorie - Rêve de Q',
-    accueil: 'Rêve de Q - Vidéos Adultes Gratuites HD / 4K & Sans Pub Intrusive (18+)',
+    accueil: 'Rêve de Q — Vidéos Amateurs Françaises',
     explorer: 'Toutes les Catégories de Vidéos Adultes HD & 4K | Rêve de Q',
     vip: 'Abonnement Club VIP Privé - Streaming 4K & Zéro Pub | Rêve de Q',
     faq: 'Foire Aux Questions (FAQ) | Rêve de Q',
