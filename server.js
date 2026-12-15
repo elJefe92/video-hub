@@ -16,9 +16,9 @@ const stripe = stripeSecret ? require('stripe')(stripeSecret) : null;
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const JWT_SECRET = process.env.JWT_SECRET || (() => {
-  console.error('[SECURITY WARNING] JWT_SECRET manquant dans les variables d\'environnement.');
-  return 'ia_project_video_hub_secret_2026';
+const JWT_SECRET = (process.env.JWT_SECRET || '').trim() || (() => {
+  console.error('[SECURITY WARNING] JWT_SECRET manquant dans les variables d\'environnement — génération d\'un secret éphémère.');
+  return crypto.randomBytes(32).toString('hex');
 })();
 const RAW_SITE_URL = process.env.SITE_URL || 'https://www.revedeq.fr';
 const SITE_URL = RAW_SITE_URL.replace('://revedeq.fr', '://www.revedeq.fr');
@@ -291,11 +291,17 @@ async function sendRobustEmail({ to, subject, html, text, replyTo, category, fro
     ? `<${unsubscribeUrl}>, <mailto:${senderAddress}?subject=Desinscription>`
     : `<mailto:${senderAddress}?subject=Desinscription>`;
 
+  const stripCrlf = (s) => String(s || '').replace(/[\r\n]+/g, ' ').trim();
+  const safeFromName = stripCrlf(fromName || 'Rêve de Q Support').replace(/"/g, '');
+  const safeTo = stripCrlf(to);
+  const safeReplyTo = stripCrlf(replyTo || senderAddress);
+  const safeSubject = stripCrlf(subject);
+
   const mailOptions = {
-    from: `"${fromName || 'Rêve de Q Support'}" <${senderAddress}>`,
-    to: to.trim(),
-    replyTo: (replyTo || senderAddress).trim(),
-    subject: subject,
+    from: `"${safeFromName}" <${senderAddress}>`,
+    to: safeTo,
+    replyTo: safeReplyTo,
+    subject: safeSubject,
     html: html,
     text: text || html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     messageId: `<${cleanId}>`,
@@ -413,6 +419,7 @@ const admin2faAttempts = new Map();
 const videoUploadAttempts = new Map();
 const newsletterAttempts = new Map();
 const categoryProposalAttempts = new Map();
+const likeAttempts = new Map();
 
 // Persistent lockout helper (survives Vercel serverless cold starts)
 function checkPersistentLock(db, key) {
@@ -458,9 +465,19 @@ function clearPersistentAttempt(db, key) {
   }
 }
 
-// Rate limiting & Client IP resolution
+// Rate limiting & Client IP resolution (prefer Vercel-certified headers over spoofable first X-Forwarded-For hop)
 function getClientIp(req) {
-  return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const vercelIp = req.headers['x-vercel-forwarded-for'] || req.headers['x-real-ip'];
+  if (vercelIp) {
+    return String(vercelIp).split(',')[0].trim();
+  }
+  if (req.ip) return String(req.ip).trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) {
+    const parts = String(xff).split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return req.socket?.remoteAddress || 'unknown';
 }
 
 const RATE_LIMIT_MAX = 5;
@@ -506,8 +523,10 @@ async function sendPasswordResetEmail(toEmail, username, resetCode) {
 // Unified Email Templates Generator for Rêve de Q
 function generateEmailTemplate(type, data = {}) {
   const siteUrl = SITE_URL;
-  const username = data.username || 'Cher Membre';
-  const toEmail = data.toEmail || 'contact@exemple.fr';
+  const rawUsername = data.username || 'Cher Membre';
+  const rawToEmail = data.toEmail || 'contact@exemple.fr';
+  const username = escapeHtmlServer(rawUsername);
+  const toEmail = escapeHtmlServer(rawToEmail);
   const isMessaging = type === 'new_message' || type === 'message';
   const emblemUrl = isMessaging ? `${siteUrl}/revedeq-emblem-messages.png` : `${siteUrl}/revedeq-emblem.png`;
   const subTitle = isMessaging ? 'Messagerie Privée Sécurisée' : 'Tes rêves, tes délires.';
@@ -616,8 +635,8 @@ function generateEmailTemplate(type, data = {}) {
             L'équipe de modération a examiné et validé votre vidéo intitulée :
           </p>
           <div style="background: #1e293b; border-radius: 8px; padding: 18px; margin: 20px 0; border: 1px solid #22c55e;">
-            <strong style="color: #22c55e; font-size: 16px;">${data.videoTitle || 'Ma Nouvelle Vidéo HD'}</strong>
-            <p style="color: #94a3b8; font-size: 13px; margin: 6px 0 0 0;">Catégorie : ${data.videoCategory || 'Général'} • Statut : En ligne</p>
+            <strong style="color: #22c55e; font-size: 16px;">${escapeHtmlServer(data.videoTitle || 'Ma Nouvelle Vidéo HD')}</strong>
+            <p style="color: #94a3b8; font-size: 13px; margin: 6px 0 0 0;">Catégorie : ${escapeHtmlServer(data.videoCategory || 'Général')} • Statut : En ligne</p>
           </div>
           <p style="color: #cbd5e1; font-size: 14px;">
             Votre vidéo est désormais visible par tous les utilisateurs de la plateforme et commence à accumuler des vues !
@@ -666,11 +685,11 @@ function generateEmailTemplate(type, data = {}) {
         html: baseHeader + `
           <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">Bonjour ${username},</h2>
           <p style="color: #cbd5e1; font-size: 15px;">
-            Après examen par notre équipe de modération, votre vidéo intitulée <strong>"${data.videoTitle || 'Vidéo soumise'}"</strong> n'a pas pu être validée pour publication.
+            Après examen par notre équipe de modération, votre vidéo intitulée <strong>"${escapeHtmlServer(data.videoTitle || 'Vidéo soumise')}"</strong> n'a pas pu être validée pour publication.
           </p>
           <div style="background: #1e293b; border-radius: 8px; padding: 18px; margin: 20px 0; border: 1px solid #ef4444;">
             <strong style="color: #ef4444; font-size: 15px;">Motif de modération :</strong>
-            <p style="color: #cbd5e1; font-size: 13px; margin: 6px 0 0 0;">${data.reason || 'Non-respect des critères de qualité ou doublon détecté dans la catégorie.'}</p>
+            <p style="color: #cbd5e1; font-size: 13px; margin: 6px 0 0 0;">${escapeHtmlServer(data.reason || 'Non-respect des critères de qualité ou doublon détecté dans la catégorie.')}</p>
           </div>
           <p style="color: #cbd5e1; font-size: 14px;">
             Vous pouvez à tout moment soumettre une nouvelle vidéo conforme aux conditions d'utilisation.
@@ -734,14 +753,14 @@ function generateEmailTemplate(type, data = {}) {
         name: 'Annonce officielle / Message personnalisé',
         subject: data.subject || 'Communication officielle - Rêve de Q',
         html: baseHeader + `
-          <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">${data.heading || `Bonjour ${username},`}</h2>
+          <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">${data.heading ? escapeHtmlServer(data.heading) : `Bonjour ${username},`}</h2>
           <div style="color: #cbd5e1; font-size: 15px; line-height: 1.7; margin: 18px 0; white-space: pre-wrap;">
-${(data.customMessage || 'Nous avons le plaisir de vous informer des dernières nouveautés disponibles sur la plateforme Rêve de Q.').trim()}
+${escapeHtmlServer((data.customMessage || 'Nous avons le plaisir de vous informer des dernières nouveautés disponibles sur la plateforme Rêve de Q.').trim())}
           </div>
           ${data.callToActionText ? `
             <div style="text-align: center; margin: 26px 0;">
-              <a href="${data.callToActionUrl || siteUrl}" style="background-color: #f97316; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
-                ${data.callToActionText}
+              <a href="${escapeHtmlServer(isSafeHttpOrUploadUrl(data.callToActionUrl) ? data.callToActionUrl : siteUrl)}" style="background-color: #f97316; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
+                ${escapeHtmlServer(data.callToActionText)}
               </a>
             </div>
           ` : ''}
@@ -756,10 +775,10 @@ ${(data.customMessage || 'Nous avons le plaisir de vous informer des dernières 
         html: baseHeader + `
           <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">Bonjour ${username},</h2>
           <p style="color: #cbd5e1; font-size: 15px;">
-            Vous avez reçu un nouveau message privé sur <strong>Rêve de Q</strong> de la part de <strong>${data.senderName || 'Alex'}</strong>.
+            Vous avez reçu un nouveau message privé sur <strong>Rêve de Q</strong> de la part de <strong>${escapeHtmlServer(data.senderName || 'Alex')}</strong>.
           </p>
           <div style="background: #1e293b; border-radius: 8px; padding: 18px; margin: 20px 0; border: 1px solid #334155; font-style: italic; color: #cbd5e1;">
-            "${data.messagePreview || 'Salut ! J\'ai adoré ta dernière vidéo, bravo !'}"
+            "${escapeHtmlServer(data.messagePreview || 'Salut ! J\'ai adoré ta dernière vidéo, bravo !')}"
           </div>
           <p style="color: #cbd5e1; font-size: 14px;">
             Connectez-vous à votre espace messagerie pour lui répondre.
@@ -778,8 +797,8 @@ ${(data.customMessage || 'Nous avons le plaisir de vous informer des dernières 
             Nous vous confirmons la bonne réception de votre signalement concernant le contenu :
           </p>
           <div style="background: #1e293b; border-radius: 8px; padding: 18px; margin: 20px 0; border: 1px solid #334155;">
-            <strong style="color: #f8fafc; font-size: 14px;">Référence : #${data.reportId || 'SIG-' + Math.floor(10000 + Math.random() * 90000)}</strong>
-            <p style="color: #94a3b8; font-size: 13px; margin: 6px 0 0 0;">Motif : ${data.reportReason || 'Demande de vérification de contenu'}</p>
+            <strong style="color: #f8fafc; font-size: 14px;">Référence : #${escapeHtmlServer(data.reportId || 'SIG-' + crypto.randomInt(10000, 100000))}</strong>
+            <p style="color: #94a3b8; font-size: 13px; margin: 6px 0 0 0;">Motif : ${escapeHtmlServer(data.reportReason || 'Demande de vérification de contenu')}</p>
           </div>
           <p style="color: #cbd5e1; font-size: 14px;">
             Notre équipe de modération traite votre demande dans les plus brefs délais conformément à la législation.
@@ -798,12 +817,12 @@ ${(data.customMessage || 'Nous avons le plaisir de vous informer des dernières 
             L'équipe d'administration de <strong>Rêve de Q</strong> fait suite à votre message :
           </p>
           <div style="background: #1e293b; border-radius: 10px; padding: 20px; border: 1px solid #334155; margin-bottom: 22px; color: #f8fafc; font-size: 15px; line-height: 1.7; white-space: pre-wrap;">
-${(data.replyText || '').trim()}
+${escapeHtmlServer((data.replyText || '').trim())}
           </div>
           ${data.originalMessage ? `
             <div style="background: rgba(15, 23, 42, 0.75); border-radius: 8px; padding: 14px 16px; border-left: 3px solid #f97316; margin-bottom: 20px;">
               <span style="display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #f97316; margin-bottom: 6px;">Rappel de votre message :</span>
-              <p style="margin: 0; color: #94a3b8; font-size: 13px; font-style: italic; white-space: pre-wrap;">${data.originalMessage}</p>
+              <p style="margin: 0; color: #94a3b8; font-size: 13px; font-style: italic; white-space: pre-wrap;">${escapeHtmlServer(data.originalMessage)}</p>
             </div>
           ` : ''}
           <p style="color: #cbd5e1; font-size: 14px; margin-top: 15px;">
@@ -820,10 +839,10 @@ ${(data.replyText || '').trim()}
         html: baseHeader + `
           <h2 style="color: #ffffff; font-size: 20px; margin-top: 0;">Bonjour ${username},</h2>
           <p style="color: #cbd5e1; font-size: 15px;">
-            Nous vous confirmons la bonne réception de votre message concernant : <strong>"${data.contactSubject || 'Demande de support'}"</strong>.
+            Nous vous confirmons la bonne réception de votre message concernant : <strong>"${escapeHtmlServer(data.contactSubject || 'Demande de support')}"</strong>.
           </p>
           <div style="background: #1e293b; border-radius: 8px; padding: 16px 18px; border: 1px solid #334155; margin: 18px 0; color: #94a3b8; font-size: 13px; font-style: italic; white-space: pre-wrap;">
-            "${data.originalMessage || ''}"
+            "${escapeHtmlServer(data.originalMessage || '')}"
           </div>
           <p style="color: #cbd5e1; font-size: 14px;">
             Votre demande est enregistrée dans notre espace support. Notre équipe administrative vous répondra dans les plus brefs délais directement sur cette adresse e-mail.
@@ -887,6 +906,10 @@ async function authenticate(req, res, next) {
   const token = authHeader.split(' ')[1];
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
+    // Reject non-session tokens (e.g. admin_2fa, registration_pending) to prevent 2FA bypass
+    if (decoded.type && decoded.type !== 'session') {
+      return res.status(401).json({ error: 'Jeton de session invalide.' });
+    }
     let db = loadDb();
     let user = db.users.find(u => u.id === decoded.userId);
     if (!user) {
@@ -916,6 +939,9 @@ async function optionalAuthenticate(req, res, next) {
     const token = authHeader.split(' ')[1];
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
+      if (decoded.type && decoded.type !== 'session') {
+        return next();
+      }
       let db = loadDb();
       let user = db.users.find(u => u.id === decoded.userId);
       if (!user) {
@@ -1011,7 +1037,7 @@ function isReservedAdminUsername(username, userEmail) {
 
 // 1. Étape 1 : Demande de code de vérification pour inscription
 app.post('/api/auth/send-verification-code', async (req, res) => {
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const limitCheck = checkIpRateLimit(registerAttempts, clientIp, 5, 15 * 60 * 1000, 15 * 60 * 1000);
   if (!limitCheck.allowed) {
     return res.status(429).json({
@@ -1025,8 +1051,12 @@ app.post('/api/auth/send-verification-code', async (req, res) => {
     return res.status(400).json({ error: 'Tous les champs sont requis.' });
   }
 
-  const trimmedUsername = username.trim();
-  const trimmedEmail = email.trim().toLowerCase();
+  const trimmedUsername = String(username).trim();
+  const trimmedEmail = String(email).trim().toLowerCase();
+
+  if (trimmedUsername.length < 2 || trimmedUsername.length > 30 || /[<>"'`]/.test(trimmedUsername)) {
+    return res.status(400).json({ error: 'Le pseudo doit contenir entre 2 et 30 caractères sans caractères spéciaux HTML.' });
+  }
 
   // Validation format email
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -1034,8 +1064,8 @@ app.post('/api/auth/send-verification-code', async (req, res) => {
     return res.status(400).json({ error: 'Adresse e-mail invalide.' });
   }
 
-  if (password.length < 6) {
-    return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 6 caractères.' });
+  if (String(password).length < 8) {
+    return res.status(400).json({ error: 'Le mot de passe doit contenir au moins 8 caractères.' });
   }
 
   // Vérification pseudo admin réservé
@@ -1127,17 +1157,28 @@ app.post('/api/auth/verify-and-register', async (req, res) => {
     return res.status(400).json({ error: 'Votre code de vérification a expiré (délai de 15 minutes). Veuillez recommencer.' });
   }
 
+  await syncDbFromCloud();
+  const db = loadDb();
+  const otpLockKey = `otp_${clientIp}`;
+  const otpPLock = checkPersistentLock(db, otpLockKey);
+  if (!otpPLock.allowed) {
+    return res.status(429).json({
+      error: `Trop de tentatives de vérification. Veuillez réessayer dans ${otpPLock.remaining} minute(s).`
+    });
+  }
+
   // Vérification de la correspondance du code 6 chiffres
   const cleanCode = code.toString().trim();
   const isMatch = bcrypt.compareSync(cleanCode, decoded.codeHash);
   if (!isMatch) {
     recordIpAttempt(verifyCodeAttempts, clientIp, 8, 15 * 60 * 1000);
+    recordPersistentAttempt(db, otpLockKey, 8, 15 * 60 * 1000);
+    saveDb(db);
+    await syncDbToCloud(db);
     return res.status(400).json({ error: 'Code de vérification incorrect. Veuillez vérifier votre boîte e-mail.' });
   }
   verifyCodeAttempts.delete(clientIp);
-
-  await syncDbFromCloud();
-  const db = loadDb();
+  clearPersistentAttempt(db, otpLockKey);
 
   // Re-vérification de sécurité de l'unicité
   const existingEmail = db.users.find(u => u.email && u.email.trim().toLowerCase() === decoded.email.toLowerCase());
@@ -1184,7 +1225,7 @@ app.post('/api/auth/verify-and-register', async (req, res) => {
     console.error('Welcome email error:', err.message);
   }
 
-  const token = jwt.sign({ userId: newUser.id }, JWT_SECRET, { expiresIn: '30d' });
+  const token = jwt.sign({ userId: newUser.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = newUser;
 
   res.status(201).json({
@@ -1283,7 +1324,7 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   // Rate limiting by IP
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const now = Date.now();
   const attempts = loginAttempts.get(clientIp);
   
@@ -1392,7 +1433,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
   }
 
-  const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+  const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = user;
 
   res.json({
@@ -1427,21 +1468,33 @@ app.post('/api/auth/verify-admin-2fa', async (req, res) => {
     return res.status(400).json({ error: 'Le code 2FA a expiré (10 minutes). Veuillez vous reconnecter.' });
   }
 
+  await syncDbFromCloud();
+  const db = loadDb();
+  const lock2faKey = `admin2fa_${clientIp}`;
+  const pLock2fa = checkPersistentLock(db, lock2faKey);
+  if (!pLock2fa.allowed) {
+    return res.status(429).json({
+      error: `Trop de tentatives 2FA. Veuillez réessayer dans ${pLock2fa.remaining} minute(s).`
+    });
+  }
+
   const cleanCode = code.toString().trim();
   if (!bcrypt.compareSync(cleanCode, decoded.codeHash)) {
     recordIpAttempt(admin2faAttempts, clientIp, 5, 15 * 60 * 1000);
+    recordPersistentAttempt(db, lock2faKey, 5, 15 * 60 * 1000);
+    saveDb(db);
+    await syncDbToCloud(db);
     return res.status(400).json({ error: 'Code de sécurité 2FA incorrect.' });
   }
   admin2faAttempts.delete(clientIp);
+  clearPersistentAttempt(db, lock2faKey);
 
-  await syncDbFromCloud();
-  const db = loadDb();
   const user = db.users.find(u => u.id === decoded.userId);
   if (!user) {
     return res.status(404).json({ error: 'Compte administrateur introuvable.' });
   }
 
-  const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+  const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = user;
   addLog('Connexion Admin 2FA', `Administrateur ${user.username} connecté avec 2FA`);
 
@@ -1490,6 +1543,17 @@ app.delete('/api/user/account', authenticate, async (req, res) => {
     }
   });
   
+  // Purge private messages belonging to deleted user so a future user with the same username cannot read them
+  const targetUsernameLower = (user.username || '').trim().toLowerCase();
+  if (Array.isArray(db.messages)) {
+    db.messages = db.messages.filter(m => {
+      if (m.senderId === targetId || m.recipientId === targetId) return false;
+      if (!m.senderId && m.senderName && m.senderName.trim().toLowerCase() === targetUsernameLower) return false;
+      if (!m.recipientId && m.recipientName && m.recipientName.trim().toLowerCase() === targetUsernameLower) return false;
+      return true;
+    });
+  }
+
   saveDb(db);
   await syncDbToCloud(db);
   
@@ -1523,7 +1587,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     return res.status(400).json({ error: 'Veuillez saisir votre adresse e-mail.' });
   }
 
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const limitCheck = checkIpRateLimit(resetPwdAttempts, clientIp, 3, 15 * 60 * 1000, 15 * 60 * 1000);
   if (!limitCheck.allowed) {
     return res.status(429).json({
@@ -1664,8 +1728,9 @@ app.get('/api/user/favorites', authenticate, async (req, res) => {
   const db = loadDb();
   const userRecord = db.users.find(u => u.id === user.id);
   const favoriteIds = userRecord?.favorites || [];
+  const isAdminRequester = Boolean(user.role === 'admin' || (user.email && user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com'));
   const favoriteVideos = (db.videos || [])
-    .filter(v => favoriteIds.includes(v.id))
+    .filter(v => favoriteIds.includes(v.id) && (v.status === 'approved' || isAdminRequester || v.authorId === user.id))
     .map(v => sanitizePublicVideo(resolveVideoThumbnail(v)));
   res.json({ favorites: favoriteIds, videos: favoriteVideos });
 });
@@ -1832,8 +1897,8 @@ app.post('/api/auth/reset-password', async (req, res) => {
     return res.status(400).json({ error: 'Veuillez renseigner tous les champs obligatoires.' });
   }
 
-  if (newPassword.length < 6) {
-    return res.status(400).json({ error: 'Le nouveau mot de passe doit comporter au moins 6 caractères.' });
+  if (String(newPassword).length < 8) {
+    return res.status(400).json({ error: 'Le nouveau mot de passe doit comporter au moins 8 caractères.' });
   }
 
   const cleanEmail = email.trim().toLowerCase();
@@ -1890,7 +1955,19 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   addLog('Mot de Passe Réinitialisé', `Nouveau mot de passe défini pour ${user.email}`);
 
-  const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+  const isAdminAccount = Boolean(
+    user.role === 'admin' ||
+    (user.email && user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com')
+  );
+  if (isAdminAccount) {
+    return res.json({
+      success: true,
+      requiresLogin: true,
+      message: 'Mot de passe administrateur modifié avec succès. Veuillez vous connecter avec votre nouveau mot de passe et votre code 2FA.'
+    });
+  }
+
+  const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = user;
 
   res.json({
@@ -1917,8 +1994,12 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
     return res.status(404).json({ error: 'Utilisateur introuvable.' });
   }
 
+  const oldUsernameLower = (user.username || '').trim().toLowerCase();
   if (username && username.trim()) {
-    const trimmedUser = username.trim();
+    const trimmedUser = String(username).trim();
+    if (trimmedUser.length < 2 || trimmedUser.length > 30 || /[<>"'`]/.test(trimmedUser)) {
+      return res.status(400).json({ error: 'Le pseudo doit contenir entre 2 et 30 caractères sans caractères spéciaux HTML.' });
+    }
     if (isReservedAdminUsername(trimmedUser, user.email)) {
       return res.status(400).json({ 
         error: `Le pseudo "${trimmedUser}" et les termes associés à l'administration sont strictement réservés au compte administrateur officiel.` 
@@ -1929,6 +2010,18 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
       return res.status(400).json({ error: `Ce nom d'utilisateur/pseudo "${trimmedUser}" est déjà utilisé.` });
     }
     user.username = trimmedUser;
+    if (oldUsernameLower && oldUsernameLower !== trimmedUser.toLowerCase() && Array.isArray(db.messages)) {
+      db.messages.forEach(m => {
+        if (m.senderId === user.id || (!m.senderId && m.senderName && m.senderName.trim().toLowerCase() === oldUsernameLower)) {
+          m.senderId = user.id;
+          m.senderName = trimmedUser;
+        }
+        if (m.recipientId === user.id || (!m.recipientId && m.recipientName && m.recipientName.trim().toLowerCase() === oldUsernameLower)) {
+          m.recipientId = user.id;
+          m.recipientName = trimmedUser;
+        }
+      });
+    }
   }
 
   if (typeof bio === 'string') {
@@ -1979,7 +2072,7 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
   addLog('Profil Modifié', `Utilisateur "${user.username}" a mis à jour son profil (avatar & bio)`);
 
   const { passwordHash: _, ...userSafe } = user;
-  const token = jwt.sign({ userId: user.id }, JWT_SECRET, { expiresIn: '30d' });
+  const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
 
   res.json({
     message: 'Votre profil a été mis à jour avec succès !',
@@ -2246,7 +2339,7 @@ async function uploadThumbnailToBunnyStream(bunnyVideoId, base64DataUrl) {
 }
 
 // ---------------- VIDEOS & EXPLORER ROUTES ----------------
-app.get('/api/videos', async (req, res) => {
+app.get('/api/videos', optionalAuthenticate, async (req, res) => {
   await syncDbFromCloud(true);
   const { category, categories, region, search, userId } = req.query;
   const db = loadDb();
@@ -2262,7 +2355,9 @@ app.get('/api/videos', async (req, res) => {
   });
 
   if (userId) {
-    list = list.filter(v => v.authorId === userId);
+    const isAdminUser = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+    const isOwner = Boolean(req.user && req.user.id === userId);
+    list = list.filter(v => v.authorId === userId && (isAdminUser || isOwner || v.status === 'approved'));
   } else {
     list = list.filter(v => v.status === 'approved');
   }
@@ -2459,7 +2554,7 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
        (video.authorName ? (db.users || []).find(u => u.username && u.username.trim().toLowerCase() === String(video.authorName).trim().toLowerCase()) : null))
     : null;
   const rawSession = (req.query.sessionId || req.headers['x-voter-session'] || '').toString().trim().slice(0, 64);
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const voterKey = req.user ? ('u_' + req.user.id) : (rawSession ? ('s_' + rawSession) : ('ip_' + clientIp));
   let userRating = null;
   if (video.ratings) {
@@ -2767,7 +2862,7 @@ app.post('/api/videos/bunny-complete', optionalAuthenticate, async (req, res) =>
   });
 });
 
-app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, async (req, res) => {
+function preUploadRateLimit(req, res, next) {
   const isAdminUploader = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
   if (!isAdminUploader) {
     const clientIp = getClientIp(req);
@@ -2777,6 +2872,10 @@ app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, asyn
     }
     recordIpAttempt(videoUploadAttempts, clientIp, 10, 60 * 60 * 1000);
   }
+  next();
+}
+
+app.post('/api/videos/upload', optionalAuthenticate, preUploadRateLimit, uploadVideoMiddleware, async (req, res) => {
   const { title, description, category, categories, email, uploaderEmail, region, uploaderRegion, externalVideoUrl, customThumbnailUrl } = req.body;
 
   const resolvedEmail = (req.user ? req.user.email : (uploaderEmail || email || '')).trim().toLowerCase();
@@ -2830,8 +2929,14 @@ app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, asyn
       const supabaseUrl = await uploadToSupabaseStorage('videos', videoFile.path, videoFile.filename, videoFile.mimetype);
       videoUrl = supabaseUrl || `/uploads/${videoFile.filename}`;
     }
+    if (isBunny && videoFile.path) {
+      try { fs.unlinkSync(videoFile.path); } catch (e) {}
+    }
   } else if (externalVideoUrl) {
-    videoUrl = externalVideoUrl;
+    if (!isSafeHttpOrUploadUrl(externalVideoUrl)) {
+      return res.status(400).json({ error: 'URL vidéo externe invalide.' });
+    }
+    videoUrl = String(externalVideoUrl).trim();
   } else {
     videoUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4";
   }
@@ -2841,8 +2946,14 @@ app.post('/api/videos/upload', optionalAuthenticate, uploadVideoMiddleware, asyn
     const thumbFile = req.files['thumbnailFile'][0];
     const supabaseThumbUrl = await uploadToSupabaseStorage('thumbnails', thumbFile.path, thumbFile.filename, thumbFile.mimetype);
     thumbnail = supabaseThumbUrl || `/uploads/${thumbFile.filename}`;
+    if (supabaseThumbUrl && thumbFile.path) {
+      try { fs.unlinkSync(thumbFile.path); } catch (e) {}
+    }
   } else if (customThumbnailUrl) {
-    thumbnail = customThumbnailUrl;
+    if (!isSafeHttpOrUploadUrl(customThumbnailUrl)) {
+      return res.status(400).json({ error: 'URL de miniature invalide.' });
+    }
+    thumbnail = String(customThumbnailUrl).trim();
   } else if (isBunny && bunnyVideoId) {
     const customCdn = (process.env.BUNNY_STREAM_CDN_HOSTNAME || '').trim();
     const libId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
@@ -2946,7 +3057,7 @@ app.post('/api/videos/:id/view', optionalAuthenticate, async (req, res) => {
 
   // Determine viewer key (user ID, session ID, or IP)
   const sessionId = (req.body?.sessionId || req.query.sessionId || '').toString().trim().slice(0, 64);
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const viewerKey = req.user ? `u_${req.user.id}` : (sessionId ? `s_${sessionId}` : `ip_${clientIp}`);
   const cooldownKey = `${videoId}_${viewerKey}`;
 
@@ -2982,6 +3093,13 @@ app.post('/api/videos/:id/view', optionalAuthenticate, async (req, res) => {
 });
 
 app.post('/api/videos/:id/like', optionalAuthenticate, async (req, res) => {
+  const clientIp = getClientIp(req);
+  const likeLimit = checkIpRateLimit(likeAttempts, clientIp, 30, 10 * 60 * 1000, 10 * 60 * 1000);
+  if (!likeLimit.allowed) {
+    return res.status(429).json({ error: `Trop de mentions J'aime envoyées. Réessayez dans ${likeLimit.remaining} minute(s).` });
+  }
+  recordIpAttempt(likeAttempts, clientIp, 30, 10 * 60 * 1000);
+
   await syncDbFromCloud();
   const db = loadDb();
   const video = (db.videos || []).find(v => v.id === req.params.id);
@@ -2989,34 +3107,28 @@ app.post('/api/videos/:id/like', optionalAuthenticate, async (req, res) => {
     return res.status(404).json({ error: 'Video non trouvee.' });
   }
 
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
   const rawSession = (req.body?.sessionId || req.query?.sessionId || req.headers['x-voter-session'] || '').toString().trim().slice(0, 64);
   const voterKey = req.user ? ('u_' + req.user.id) : (rawSession ? ('s_' + rawSession) : ('ip_' + clientIp));
+  const ipKey = clientIp && clientIp !== 'unknown' ? ('ip_' + clientIp) : null;
 
   if (!Array.isArray(video.likedBy)) {
     video.likedBy = [];
   }
 
-  const alreadyLiked = video.likedBy.includes(voterKey) || (req.user && video.likedBy.includes(req.user.id));
+  const alreadyLiked = video.likedBy.includes(voterKey) || (ipKey && video.likedBy.includes(ipKey)) || (req.user && video.likedBy.includes(req.user.id));
   let liked = false;
 
   if (alreadyLiked) {
     // Unlike toggle
     video.likes = Math.max(0, (video.likes || 1) - 1);
-    video.likedBy = video.likedBy.filter(k => k !== voterKey && (!req.user || k !== req.user.id));
+    video.likedBy = video.likedBy.filter(k => k !== voterKey && (!ipKey || k !== ipKey) && (!req.user || k !== req.user.id));
     liked = false;
   } else {
-    // Like
+    // Like (deduplicated by both voterKey and IP to prevent sessionId rotation abuse)
     video.likes = (video.likes || 0) + 1;
     video.likedBy.push(voterKey);
+    if (ipKey && ipKey !== voterKey) video.likedBy.push(ipKey);
     liked = true;
-
-    // Threshold: reaching 5 likes automatically converts free video to VIP Exclusive
-    const VIP_LIKE_THRESHOLD = 5;
-    if (video.likes >= VIP_LIKE_THRESHOLD && !video.isVipExclusive) {
-      video.isVipExclusive = true;
-      addLog('Conversion VIP Automatique', `La video "${video.title}" a atteint ${video.likes} mentions J'aime et est automatiquement passee en Contenu Exclusif VIP.`);
-    }
 
     // Notify author of the like (if different user)
     if (video.authorId && video.authorId !== req.user?.id) {
@@ -3074,7 +3186,7 @@ app.post('/api/videos/:id/rate', optionalAuthenticate, async (req, res) => {
     return res.status(404).json({ error: 'Vidéo introuvable.' });
   }
 
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const rawSession = (req.body.sessionId || req.headers['x-voter-session'] || '').toString().trim().slice(0, 64);
   const voterKey = req.user ? ('u_' + req.user.id) : (rawSession ? ('s_' + rawSession) : ('ip_' + clientIp));
   const ipKey = clientIp && clientIp !== 'unknown' ? ('ip_' + clientIp) : null;
@@ -3161,12 +3273,19 @@ app.post('/api/videos/:id/rate', optionalAuthenticate, async (req, res) => {
 
 // ---------------- COMMENTS & SIMILAR VIDEOS & TAG EDIT ENDPOINTS ----------------
 // Get comments for a video
-app.get('/api/videos/:id/comments', async (req, res) => {
+app.get('/api/videos/:id/comments', optionalAuthenticate, async (req, res) => {
   await syncDbFromCloud();
   const db = loadDb();
   const video = db.videos.find(v => v.id === req.params.id);
   if (!video) {
     return res.status(404).json({ error: 'Vidéo introuvable.' });
+  }
+  if (video.status !== 'approved') {
+    const isAdminUser = Boolean(req.user && (req.user.role === 'admin' || (req.user.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com'));
+    const isAuthorUser = Boolean(req.user && video.authorId && video.authorId === req.user.id);
+    if (!isAdminUser && !isAuthorUser) {
+      return res.status(404).json({ error: 'Vidéo introuvable.' });
+    }
   }
   const comments = (db.comments || []).filter(c => c.videoId === video.id);
   res.json({ comments: comments.length > 0 ? comments : (video.comments || []) });
@@ -3273,16 +3392,20 @@ app.get('/api/messages/conversations', authenticate, async (req, res) => {
   const db = loadDb();
   db.messages = db.messages || [];
 
+  const myUserId = req.user.id;
   const myUsername = (req.user.username || '').trim().toLowerCase();
   if (!myUsername) {
     return res.json({ conversations: [] });
   }
 
-  // Filter messages involving this user
-  const userMessages = db.messages.filter(m => 
-    (m.senderName && m.senderName.toLowerCase() === myUsername) ||
-    (m.recipientName && m.recipientName.toLowerCase() === myUsername)
-  );
+  // Filter messages involving this user strictly by userId when available (prevents username-reuse DM takeover)
+  const userMessages = db.messages.filter(m => {
+    const isSenderById = m.senderId && m.senderId === myUserId;
+    const isRecipientById = m.recipientId && m.recipientId === myUserId;
+    const isSenderLegacy = !m.senderId && m.senderName && m.senderName.toLowerCase() === myUsername;
+    const isRecipientLegacy = !m.recipientId && m.recipientName && m.recipientName.toLowerCase() === myUsername;
+    return isSenderById || isRecipientById || isSenderLegacy || isRecipientLegacy;
+  });
 
   const isVipUser = Boolean(req.user && (req.user.isVip || req.user.role === 'admin' || (req.user.email && req.user.email.toLowerCase() === 'ia.project.pro2k26@gmail.com') || (req.user.username && req.user.username.toLowerCase() === 'administrateur')));
 
@@ -3342,17 +3465,23 @@ app.get('/api/messages/with/:username', authenticate, async (req, res) => {
   const db = loadDb();
   db.messages = db.messages || [];
 
+  const myUserId = req.user.id;
   const myUsername = (req.user.username || '').trim().toLowerCase();
   const targetUsername = req.params.username.trim().toLowerCase();
+  const targetUser = (db.users || []).find(u => u.username && u.username.trim().toLowerCase() === targetUsername);
+  const targetUserId = targetUser ? targetUser.id : null;
 
   if (!myUsername) {
     return res.status(400).json({ error: 'Identifiant utilisateur requis.' });
   }
 
-  const thread = db.messages.filter(m => 
-    (m.senderName.toLowerCase() === myUsername && m.recipientName.toLowerCase() === targetUsername) ||
-    (m.senderName.toLowerCase() === targetUsername && m.recipientName.toLowerCase() === myUsername)
-  ).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const thread = db.messages.filter(m => {
+    const iAmSender = m.senderId ? m.senderId === myUserId : (m.senderName && m.senderName.toLowerCase() === myUsername);
+    const iAmRecipient = m.recipientId ? m.recipientId === myUserId : (m.recipientName && m.recipientName.toLowerCase() === myUsername);
+    const targetIsSender = (targetUserId && m.senderId) ? m.senderId === targetUserId : (m.senderName && m.senderName.toLowerCase() === targetUsername);
+    const targetIsRecipient = (targetUserId && m.recipientId) ? m.recipientId === targetUserId : (m.recipientName && m.recipientName.toLowerCase() === targetUsername);
+    return (iAmSender && targetIsRecipient) || (targetIsSender && iAmRecipient);
+  }).sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
   // Mark messages from partner as read
   let updated = false;
@@ -3489,8 +3618,9 @@ app.post('/api/messages/send', authenticate, async (req, res) => {
     const chatLink = `${siteUrl}/#messages?with=${encodeURIComponent(mySenderName)}`;
     const recipientIsVip = recipientUser.isVip || recipientUser.role === 'admin';
 
-    // Teaser du message (flouté partiellement pour les non-VIP destinataires)
-    const msgTeaser = text.length > 30 ? text.substring(0, 30) + '...' : text;
+    // Teaser du message (flouté partiellement pour les non-VIP destinataires, HTML échappé)
+    const safeSenderName = escapeHtmlServer(mySenderName);
+    const msgTeaser = escapeHtmlServer(text.length > 30 ? text.substring(0, 30) + '...' : text);
     const blurredTeaser = recipientIsVip
       ? `<span style="font-style:italic;color:#e2e8f0;">${msgTeaser}</span>`
       : `<span style="filter:blur(4px);user-select:none;color:#94a3b8;font-style:italic;">${msgTeaser}</span>`;
@@ -3498,7 +3628,7 @@ app.post('/api/messages/send', authenticate, async (req, res) => {
     const vipBlock = recipientIsVip ? '' : `
       <div style="margin-top:20px;background:linear-gradient(135deg,#1e293b,#0f172a);border:1px solid rgba(245,158,11,0.35);border-radius:12px;padding:16px 20px;text-align:center;">
         <p style="font-size:0.82rem;color:#f59e0b;font-weight:700;margin:0 0 6px;">Réponse masquée</p>
-        <p style="font-size:0.8rem;color:#94a3b8;margin:0 0 14px;">La réponse de <strong style="color:#f8fafc;">${mySenderName}</strong> est masquée. Passez VIP pour lire et répondre en illimité.</p>
+        <p style="font-size:0.8rem;color:#94a3b8;margin:0 0 14px;">La réponse de <strong style="color:#f8fafc;">${safeSenderName}</strong> est masquée. Passez VIP pour lire et répondre en illimité.</p>
         <a href="${siteUrl}/#vip" style="display:inline-block;background:linear-gradient(135deg,#f97316,#ea580c);color:#fff;font-weight:800;font-size:0.9rem;padding:12px 28px;border-radius:999px;text-decoration:none;">Débloquer le Pass VIP - 9,99€</a>
       </div>
     `;
@@ -3520,11 +3650,11 @@ app.post('/api/messages/send', authenticate, async (req, res) => {
               <div style="height:2px;width:60px;background:linear-gradient(90deg,transparent,#f59e0b,transparent);margin:16px auto 0;"></div>
             </div>
             <div style="padding:28px 24px;background-color:#0b1120;">
-              <p style="font-size:1rem;font-weight:700;color:#f8fafc;margin:0 0 6px;">${mySenderName} vous a écrit un message !</p>
+              <p style="font-size:1rem;font-weight:700;color:#f8fafc;margin:0 0 6px;">${safeSenderName} vous a écrit un message !</p>
               <p style="font-size:0.88rem;color:#94a3b8;margin:0 0 20px;">Ne le laissez pas sans réponse — il attend votre retour.</p>
 
               <div style="background:#1e293b;border-left:3px solid #f97316;border-radius:0 10px 10px 0;padding:14px 18px;margin-bottom:20px;">
-                <p style="font-size:0.78rem;color:#64748b;margin:0 0 4px;font-weight:600;">${mySenderName} - Message privé</p>
+                <p style="font-size:0.78rem;color:#64748b;margin:0 0 4px;font-weight:600;">${safeSenderName} - Message privé</p>
                 <p style="margin:0;font-size:0.95rem;line-height:1.5;">${blurredTeaser}</p>
               </div>
 
@@ -3955,7 +4085,7 @@ app.put('/api/admin/videos/:id', requireAdmin, async (req, res) => {
         console.error('Error saving base64 thumbnail:', e);
         return res.status(500).json({ error: 'Erreur serveur lors de l\'enregistrement de la miniature.' });
       }
-    } else if (thumbnail.trim() && !thumbnail.trim().startsWith('/uploads/')) {
+    } else if (thumbnail.trim() && !thumbnail.trim().startsWith('/uploads/') && isSafeHttpOrUploadUrl(thumbnail.trim())) {
       video.thumbnail = thumbnail.trim();
     }
   }
@@ -4020,11 +4150,11 @@ app.post('/api/reports/submit', async (req, res) => {
             <h1 style="margin:0;color:#fff;font-size:22px;font-weight:800;">Nouveau Signalement Recu</h1>
           </div>
           <div style="padding:24px;">
-            <p><strong>Signaleur :</strong> ${newReport.fullName} (${newReport.email})</p>
-            <p><strong>Motif :</strong> ${newReport.reason}</p>
-            <p><strong>Video / URL :</strong> <a href="${newReport.videoUrl}" style="color:#f97316;">${newReport.videoUrl || 'Lien fourni'}</a></p>
-            <p><strong>Details :</strong> ${newReport.details || 'Aucun detail supplementaire'}</p>
-            <p><strong>Signature :</strong> ${newReport.signature}</p>
+            <p><strong>Signaleur :</strong> ${escapeHtmlServer(newReport.fullName)} (${escapeHtmlServer(newReport.email)})</p>
+            <p><strong>Motif :</strong> ${escapeHtmlServer(newReport.reason)}</p>
+            <p><strong>Video / URL :</strong> <a href="${escapeHtmlServer(isSafeHttpOrUploadUrl(newReport.videoUrl) ? newReport.videoUrl : SITE_URL)}" style="color:#f97316;">${escapeHtmlServer(newReport.videoUrl || 'Lien fourni')}</a></p>
+            <p><strong>Details :</strong> ${escapeHtmlServer(newReport.details || 'Aucun detail supplementaire')}</p>
+            <p><strong>Signature :</strong> ${escapeHtmlServer(newReport.signature)}</p>
             <p style="margin-top:20px;font-size:13px;color:#94a3b8;">Consultez votre Espace Administrateur pour traiter ce signalement.</p>
           </div>
         </div>
@@ -4044,7 +4174,7 @@ app.post('/api/reports/submit', async (req, res) => {
 
 // ---------------- CONTACT FORM MESSAGES & REAL EMAIL NOTIFICATION ----------------
 app.post('/api/contact/submit', async (req, res) => {
-  const clientIp = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'unknown';
+  const clientIp = getClientIp(req);
   const limitCheck = checkIpRateLimit(contactAttempts, clientIp, 5, 15 * 60 * 1000, 15 * 60 * 1000);
   if (!limitCheck.allowed) {
     return res.status(429).json({
@@ -4121,11 +4251,11 @@ app.post('/api/contact/submit', async (req, res) => {
         </div>
       </div>
       <div style="padding: 28px 24px; line-height: 1.6;">
-        <p style="margin: 0 0 10px 0;"><strong style="color:#f97316;">Expéditeur :</strong> ${newContact.name} (<a href="mailto:${newContact.email}" style="color:#38bdf8;">${newContact.email}</a>)</p>
-        <p style="margin: 0 0 16px 0;"><strong style="color:#f97316;">Objet :</strong> ${newContact.subject}</p>
+        <p style="margin: 0 0 10px 0;"><strong style="color:#f97316;">Expéditeur :</strong> ${escapeHtmlServer(newContact.name)} (<a href="mailto:${encodeURIComponent(newContact.email)}" style="color:#38bdf8;">${escapeHtmlServer(newContact.email)}</a>)</p>
+        <p style="margin: 0 0 16px 0;"><strong style="color:#f97316;">Objet :</strong> ${escapeHtmlServer(newContact.subject)}</p>
         <div style="background: #1e293b; border-radius: 8px; padding: 18px; border: 1px solid #334155; margin-bottom: 22px;">
           <strong style="color:#cbd5e1; font-size:13px; display:block; margin-bottom:8px;">Message du visiteur :</strong>
-          <p style="color: #f8fafc; font-size: 14px; margin: 0; white-space: pre-wrap;">${newContact.message}</p>
+          <p style="color: #f8fafc; font-size: 14px; margin: 0; white-space: pre-wrap;">${escapeHtmlServer(newContact.message)}</p>
         </div>
         <div style="text-align: center; margin-top: 25px;">
           <a href="${SITE_URL}/#admin" style="background-color: #f97316; color: #ffffff; text-decoration: none; padding: 13px 26px; border-radius: 8px; font-weight: 700; font-size: 14px; display: inline-block;">
@@ -4505,6 +4635,17 @@ app.delete('/api/admin/users/:id', requireAdmin, async (req, res) => {
       adminRetainedCount += 1;
     }
   });
+
+  // Purge private messages of deleted user so a future user with the same username cannot read them
+  const targetUsernameLower = (targetUser.username || '').trim().toLowerCase();
+  if (Array.isArray(db.messages)) {
+    db.messages = db.messages.filter(m => {
+      if (m.senderId === userId || m.recipientId === userId) return false;
+      if (!m.senderId && m.senderName && m.senderName.trim().toLowerCase() === targetUsernameLower) return false;
+      if (!m.recipientId && m.recipientName && m.recipientName.trim().toLowerCase() === targetUsernameLower) return false;
+      return true;
+    });
+  }
 
   saveDb(db);
   await syncDbToCloud(db);
@@ -5070,6 +5211,13 @@ function escapeHtmlServer(str) {
     .replace(/'/g, '&#39;');
 }
 
+function safeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+}
+
 function createUnsubscribeToken(email) {
   return crypto
     .createHmac('sha256', JWT_SECRET)
@@ -5490,7 +5638,7 @@ async function renderSeoPage(req, res) {
             'name': video.authorName || 'Créateur Rêve de Q'
           }
         };
-        extraSchema = `<script type="application/ld+json">${JSON.stringify(videoSchema)}</script>`;
+        extraSchema = `<script type="application/ld+json">${safeJsonLd(videoSchema)}</script>`;
         ssrH1 = `${video.title || 'Vidéo Porno Amateur'} - Porno Amateur Français (${video.region || 'France'})`;
       }
     } else if (req.path.startsWith('/profil/')) {
@@ -5510,7 +5658,7 @@ async function renderSeoPage(req, res) {
             'image': ogImage
           }
         };
-        extraSchema = `<script type="application/ld+json">${JSON.stringify(profileSchema)}</script>`;
+        extraSchema = `<script type="application/ld+json">${safeJsonLd(profileSchema)}</script>`;
       }
     } else if (req.path.startsWith('/categorie/') || req.path.startsWith('/categories/')) {
       const slug = decodeURIComponent(req.path.split('/')[2] || '');
@@ -5541,7 +5689,7 @@ async function renderSeoPage(req, res) {
             }
           ]
         };
-        extraSchema = `<script type="application/ld+json">${JSON.stringify(catSchema)}</script>`;
+        extraSchema = `<script type="application/ld+json">${safeJsonLd(catSchema)}</script>`;
         activeCatObj = cat;
         ssrH1 = `Vidéos Porno ${cat.name} & Sexe Amateur Gratuit | Rêve de Q`;
         const catIdLower = (cat.id || '').toLowerCase();
@@ -5576,7 +5724,7 @@ async function renderSeoPage(req, res) {
             }
           ]
         };
-        extraSchema = `<script type="application/ld+json">${JSON.stringify(regionSchema)}</script>`;
+        extraSchema = `<script type="application/ld+json">${safeJsonLd(regionSchema)}</script>`;
         activeRegionObj = region;
         ssrH1 = `Vidéos Porno Amateur & Sexe Réel ${region.name} | Rêve de Q`;
         ssrVideos = approvedVideos.filter(v => v.region && v.region.toLowerCase() === region.name.toLowerCase()).slice(0, 24);
@@ -5608,7 +5756,7 @@ async function renderSeoPage(req, res) {
             }
           ]
         };
-        extraSchema = `<script type="application/ld+json">${JSON.stringify(citySchema)}</script>`;
+        extraSchema = `<script type="application/ld+json">${safeJsonLd(citySchema)}</script>`;
         activeCityObj = city;
         ssrH1 = `Vidéos Porno Amateur & Sexe Réel à ${city.name} (${city.dept}) | Rêve de Q`;
         const cityNameLower = city.name.toLowerCase();
@@ -5699,7 +5847,7 @@ async function renderSeoPage(req, res) {
           }
         ]
       };
-      extraSchema = `<script type="application/ld+json">${JSON.stringify(homeGraph)}</script>`;
+      extraSchema = `<script type="application/ld+json">${safeJsonLd(homeGraph)}</script>`;
     }
 
     html = html.replace(/<h1 class="visually-hidden">.*?<\/h1>/i, `<h1 class="visually-hidden">${escapeHtmlServer(ssrH1)}</h1>`);
@@ -5747,14 +5895,14 @@ async function renderSeoPage(req, res) {
 
     html = html.replace(/<title>.*?<\/title>/i, `<title>${escapeHtmlServer(title)}</title>`);
     html = html.replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${escapeHtmlServer(description)}">`);
-    html = html.replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${canonical}">`);
+    html = html.replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${escapeHtmlServer(canonical)}">`);
     html = html.replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${escapeHtmlServer(title)}">`);
     html = html.replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${escapeHtmlServer(description)}">`);
-    html = html.replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${canonical}">`);
-    html = html.replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${ogImage}">`);
+    html = html.replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${escapeHtmlServer(canonical)}">`);
+    html = html.replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${escapeHtmlServer(ogImage)}">`);
     html = html.replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${escapeHtmlServer(title)}">`);
     html = html.replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${escapeHtmlServer(description)}">`);
-    html = html.replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${ogImage}">`);
+    html = html.replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${escapeHtmlServer(ogImage)}">`);
 
     if (extraSchema) {
       html = html.replace('</head>', `${extraSchema}\n</head>`);
@@ -5794,7 +5942,7 @@ app.get('/sitemap.xml', async (req, res) => {
     changefreq: 'daily'
   }));
 
-  const videoEntries = (db.videos || []).filter(v => v.status !== 'pending').slice(0, 500).map(v => {
+  const videoEntries = (db.videos || []).filter(v => v.status === 'approved').slice(0, 500).map(v => {
     const rawPub = v.publishedAt || v.createdAt;
     const pubDate = rawPub ? rawPub.split('T')[0] : today;
     

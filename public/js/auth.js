@@ -1,3 +1,12 @@
+function escapeAuthHtml(str) {
+  return String(str === null || str === undefined ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // Auth State Manager (Direct Local Authentication without Google)
 const AUTH = {
   token: localStorage.getItem('francevideo_token') || null,
@@ -93,8 +102,8 @@ const AUTH = {
         const displayLabel = isAdmin ? 'Admin' : (this.user.username || 'Compte');
         authBtn.title = isAdmin ? 'Administration & Profil' : (this.user.username || 'Mon Profil');
         authBtn.innerHTML = `
-          <img src="${this.user.avatar}" class="avatar-sm" style="border-radius:50%;width:24px;height:24px;object-fit:cover;" alt="Avatar">
-          <span class="header-auth-label">${displayLabel}</span>
+          <img src="${escapeAuthHtml(this.user.avatar || '')}" class="avatar-sm" style="border-radius:50%;width:24px;height:24px;object-fit:cover;" alt="Avatar">
+          <span class="header-auth-label">${escapeAuthHtml(displayLabel)}</span>
         `;
       }
 

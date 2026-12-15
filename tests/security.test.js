@@ -146,3 +146,58 @@ test('Security audit fixes S1-S6: admin XSS escaped, pending video access gated,
   // S6: JSON body limit tightened to 4mb
   assert.match(serverSrc, /express\.json\(\{\s*limit:\s*'4mb'\s*\}\)/);
 });
+
+test('Deep security fixes V1-V12: 2FA token isolation, /api/explorer PII strip, XSS logs/notifs/auth, trusted IP, DM userId binding, AES-256-GCM state, safe JSON-LD, anti-like sabotage', () => {
+  const appJsSrc = fs.readFileSync(path.join(ROOT, 'public/js/app.js'), 'utf8');
+  const authJsSrc = fs.readFileSync(path.join(ROOT, 'public/js/auth.js'), 'utf8');
+  const dbSrc = fs.readFileSync(path.join(ROOT, 'database.js'), 'utf8');
+
+  // V1: authenticate & optionalAuthenticate reject non-session JWT types (blocks admin_2fa bypass)
+  assert.match(serverSrc, /if \(decoded\.type && decoded\.type !== 'session'\)/);
+
+  // V2: /api/explorer sanitizes public videos and hides pending categories
+  const explorerBlock = serverSrc.match(/app\.get\('\/api\/explorer'[\s\S]*?res\.json\(\{/);
+  assert.ok(explorerBlock);
+  assert.match(explorerBlock[0], /sanitizePublicVideo\(resolveVideoThumbnail\(v\)\)/);
+  assert.match(explorerBlock[0], /c\.status !== 'pending'/);
+
+  // V3: Admin logs, notifications, profile modal, and auth header escaped
+  assert.match(appJsSrc, /\$\{escapeHtml\(log\.details\)\}/);
+  assert.match(appJsSrc, /\$\{escapeHtml\(n\.message\)\}/);
+  assert.match(authJsSrc, /function escapeAuthHtml\(/);
+  assert.match(authJsSrc, /\$\{escapeAuthHtml\(displayLabel\)\}/);
+
+  // V4: Trusted IP header resolution & persistent 2FA/OTP lockouts & no admin auto-login on reset-password
+  assert.match(serverSrc, /req\.headers\['x-vercel-forwarded-for'\]/);
+  assert.match(serverSrc, /const lock2faKey = `admin2fa_\$\{clientIp\}`/);
+  assert.match(serverSrc, /const otpLockKey = `otp_\$\{clientIp\}`/);
+  assert.match(serverSrc, /Mot de passe administrateur modifié avec succès/);
+
+  // V5: Private messages bound to userId and purged on user deletion
+  assert.match(serverSrc, /const isSenderById = m\.senderId && m\.senderId === myUserId;/);
+
+  // V6: Pending video filtering on /api/videos?userId, /comments, /sitemap.xml
+  assert.match(serverSrc, /app\.get\('\/api\/videos',\s*optionalAuthenticate/);
+  assert.match(serverSrc, /app\.get\('\/api\/videos\/:id\/comments',\s*optionalAuthenticate/);
+  assert.match(serverSrc, /const videoEntries = \(db\.videos \|\| \[\]\)\.filter\(v => v\.status === 'approved'\)/);
+
+  // V7: AES-256-GCM cloud state encryption + no hardcoded JWT fallback
+  assert.match(dbSrc, /aes-256-gcm/);
+  assert.match(dbSrc, /bunnyWriteQueue/);
+  assert.equal(serverSrc.includes('ia_project_video_hub_secret_2026'), false);
+
+  // V8: No unauthenticated auto-VIP lock on /like + rate limit
+  assert.equal(serverSrc.includes('VIP_LIKE_THRESHOLD'), false);
+  assert.match(serverSrc, /checkIpRateLimit\(likeAttempts/);
+
+  // V9: Email CRLF stripping & HTML escaping
+  assert.match(serverSrc, /const stripCrlf = /);
+  assert.match(serverSrc, /const username = escapeHtmlServer\(rawUsername\);/);
+
+  // V10: Pre-multer upload rate limit & external URL validation
+  assert.match(serverSrc, /app\.post\('\/api\/videos\/upload',\s*optionalAuthenticate,\s*preUploadRateLimit,\s*uploadVideoMiddleware/);
+
+  // V11: safeJsonLd escapes < > & to prevent </script> breakout
+  assert.match(serverSrc, /function safeJsonLd\(/);
+  assert.match(serverSrc, /\\u003c/);
+});

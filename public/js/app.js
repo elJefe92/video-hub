@@ -4895,13 +4895,13 @@ function renderFilteredAdminLogs() {
     return `
       <div class="admin-log-item">
         <div class="log-item-header">
-          <span class="log-action-badge ${badgeClass}">${log.action}</span>
+          <span class="log-action-badge ${badgeClass}">${escapeHtml(log.action)}</span>
           <span class="log-date">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             ${formattedDate}
           </span>
         </div>
-        <div class="log-item-details">${log.details}</div>
+        <div class="log-item-details">${escapeHtml(log.details)}</div>
       </div>
     `;
   }).join('');
@@ -5958,11 +5958,11 @@ async function openPublicUserProfile(userIdOrUsername) {
         videosListEl.innerHTML = '<p style="color:var(--text-muted);font-size:0.82rem;margin:0;grid-column:1/-1;">Aucune vidéo publiée pour le moment.</p>';
       } else {
         videosListEl.innerHTML = profile.videos.map(v => `
-          <div style="cursor:pointer; border-radius:8px; overflow:hidden; background:var(--bg-subtle); border:1px solid var(--border-color);" onclick="closeUserProfileModal(); openVideoPlayerModal('${v.id}')">
-            <img src="${v.thumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300'}" style="width:100%; height:75px; object-fit:cover; display:block;">
+          <div style="cursor:pointer; border-radius:8px; overflow:hidden; background:var(--bg-subtle); border:1px solid var(--border-color);" data-vid="${escapeHtml(v.id)}" onclick="closeUserProfileModal(); openVideoPlayerModal(this.dataset.vid)">
+            <img src="${escapeHtml(v.thumbnail || 'https://images.unsplash.com/photo-1574717024653-61fd2cf4d44d?w=300')}" style="width:100%; height:75px; object-fit:cover; display:block;">
             <div style="padding:6px 8px;">
               <div style="font-size:0.76rem; font-weight:700; color:var(--text-main); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(v.title)}</div>
-              <div style="font-size:0.68rem; color:var(--text-muted);">${canSeeViews ? `${(v.views || 0).toLocaleString()} vues` : (v.duration || '0:30')}</div>
+              <div style="font-size:0.68rem; color:var(--text-muted);">${canSeeViews ? `${(v.views || 0).toLocaleString()} vues` : escapeHtml(v.duration || '0:30')}</div>
             </div>
           </div>
         `).join('');
@@ -5973,14 +5973,14 @@ async function openPublicUserProfile(userIdOrUsername) {
       let actionsHtml = '';
       if (AUTH.isAdmin() && profile.email !== 'ia.project.pro2k26@gmail.com') {
         actionsHtml += `
-          <button type="button" class="btn btn-sm ${profile.isVip ? 'btn-secondary' : 'btn-vip-pill'}" onclick="toggleUserVip('${profile.id}'); closeUserProfileModal();">
+          <button type="button" class="btn btn-sm ${profile.isVip ? 'btn-secondary' : 'btn-vip-pill'}" data-uid="${escapeHtml(profile.id)}" onclick="toggleUserVip(this.dataset.uid); closeUserProfileModal();">
             ${profile.isVip ? 'Retirer VIP' : 'Passer VIP'}
           </button>
         `;
       }
       if (AUTH.isLoggedIn() && (!AUTH.user || AUTH.user.id !== profile.id)) {
         actionsHtml += `
-          <button type="button" class="btn btn-sm btn-primary" onclick="closeUserProfileModal(); openDirectMessageModal({ username: '${profile.username}', avatar: '${profile.avatar}' })">
+          <button type="button" class="btn btn-sm btn-primary" data-uname="${escapeHtml(profile.username || '')}" data-uavatar="${escapeHtml(profile.avatar || '')}" onclick="closeUserProfileModal(); openDirectMessageModal({ username: this.dataset.uname, avatar: this.dataset.uavatar })">
             Envoyer un message
           </button>
         `;
@@ -7253,8 +7253,8 @@ function renderNotifications(notifications) {
     return;
   }
   list.innerHTML = notifications.map(n => `
-    <div onclick="handleNotifClick('${n.id}', '${n.link || ''}')" style="padding:10px 16px;cursor:pointer;border-bottom:1px solid var(--border-color);background:${n.read ? 'transparent' : 'rgba(249,115,22,0.06)'};transition:background 0.2s;">
-      <div style="font-size:0.82rem;color:var(--text-main);font-weight:${n.read ? '400' : '600'};">${n.message}</div>
+    <div data-nid="${escapeHtml(n.id)}" data-link="${escapeHtml(n.link || '')}" onclick="handleNotifClick(this.dataset.nid, this.dataset.link)" style="padding:10px 16px;cursor:pointer;border-bottom:1px solid var(--border-color);background:${n.read ? 'transparent' : 'rgba(249,115,22,0.06)'};transition:background 0.2s;">
+      <div style="font-size:0.82rem;color:var(--text-main);font-weight:${n.read ? '400' : '600'};">${escapeHtml(n.message)}</div>
       <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${new Date(n.createdAt).toLocaleDateString('fr-FR', {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</div>
     </div>
   `).join('');

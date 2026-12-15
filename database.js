@@ -297,6 +297,43 @@ const https = require('https');
 const zlib = require('zlib');
 
 const BUNNY_STATE_VIDEO_GUID = '1efadacb-3927-4066-ab6f-955d28def06f';
+let bunnyWriteQueue = Promise.resolve();
+
+function getStateEncryptionKey() {
+  const secret = (process.env.DB_STATE_ENCRYPTION_KEY || process.env.JWT_SECRET || process.env.BUNNY_STREAM_API_KEY || '').trim();
+  if (!secret) return null;
+  return crypto.createHash('sha256').update(secret).digest();
+}
+
+function encryptStateBuffer(gzBuffer) {
+  const key = getStateEncryptionKey();
+  if (!key) return gzBuffer.toString('base64');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(gzBuffer), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('base64')}`;
+}
+
+function decryptStateToJson(rawValue) {
+  if (!rawValue || typeof rawValue !== 'string') return null;
+  if (rawValue.startsWith('enc1:')) {
+    const parts = rawValue.split(':');
+    if (parts.length !== 4) return null;
+    const key = getStateEncryptionKey();
+    if (!key) return null;
+    const iv = Buffer.from(parts[1], 'hex');
+    const tag = Buffer.from(parts[2], 'hex');
+    const ciphertext = Buffer.from(parts[3], 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const gzBuffer = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    return JSON.parse(zlib.gunzipSync(gzBuffer).toString('utf-8'));
+  }
+  // Backwards-compatible legacy gzip+base64 state
+  const jsonText = zlib.gunzipSync(Buffer.from(rawValue, 'base64')).toString('utf-8');
+  return JSON.parse(jsonText);
+}
 
 function syncDbFromBunnyState() {
   return new Promise((resolve) => {
@@ -317,8 +354,7 @@ function syncDbFromBunnyState() {
           const parsed = JSON.parse(body);
           const tag = (parsed.metaTags || []).find(t => t && t.property === 'db_state_gz');
           if (!tag || !tag.value) return resolve(null);
-          const jsonText = zlib.gunzipSync(Buffer.from(tag.value, 'base64')).toString('utf-8');
-          resolve(JSON.parse(jsonText));
+          resolve(decryptStateToJson(tag.value));
         } catch (e) {
           resolve(null);
         }
@@ -361,15 +397,21 @@ async function syncDbToBunnyState(dbObj) {
   const libId = (process.env.BUNNY_STREAM_LIBRARY_ID || '').trim();
   const apiKey = (process.env.BUNNY_STREAM_API_KEY || '').trim();
   if (!libId || !apiKey || !dbObj) return false;
-  try {
-    const gz = zlib.gzipSync(JSON.stringify(dbObj)).toString('base64');
-    const payload = JSON.stringify({ metaTags: [{ property: 'db_state_gz', value: gz }] });
-    const ok = await syncDbToBunnyStateOnce(libId, apiKey, payload);
-    if (ok) return true;
-    return await syncDbToBunnyStateOnce(libId, apiKey, payload);
-  } catch (e) {
-    return false;
-  }
+  const runWrite = async () => {
+    try {
+      const gzBuffer = zlib.gzipSync(JSON.stringify(dbObj));
+      const encoded = encryptStateBuffer(gzBuffer);
+      const payload = JSON.stringify({ metaTags: [{ property: 'db_state_gz', value: encoded }] });
+      const ok = await syncDbToBunnyStateOnce(libId, apiKey, payload);
+      if (ok) return true;
+      return await syncDbToBunnyStateOnce(libId, apiKey, payload);
+    } catch (e) {
+      return false;
+    }
+  };
+  const next = bunnyWriteQueue.then(runWrite, runWrite);
+  bunnyWriteQueue = next.catch(() => {});
+  return next;
 }
 
 function getBundledSeedDb() {
