@@ -2491,10 +2491,12 @@ app.get('/api/videos/:id', optionalAuthenticate, async (req, res) => {
 app.get('/api/explorer', async (req, res) => {
   await syncDbFromCloud(true);
   const db = loadDb();
-  const approved = (db.videos || []).filter(v => v.status === 'approved').map(v => resolveVideoThumbnail(v));
+  const approved = (db.videos || [])
+    .filter(v => v.status === 'approved')
+    .map(v => sanitizePublicVideo(resolveVideoThumbnail(v)));
 
-  const categoriesWithVideos = db.categories
-    .filter(c => c.id !== 'all')
+  const categoriesWithVideos = (db.categories || [])
+    .filter(c => c.id !== 'all' && c.status !== 'pending')
     .map(c => {
       const matchingVideos = approved.filter(v => {
         const vCats = v.categories || [v.category];
@@ -5051,8 +5053,9 @@ ${SEO_CITIES.map(c => `- ${c.name} (${c.dept}, ${c.regionName}) : ${SITE_URL}/vi
   res.send(txt);
 });
 
-// Serve frontend static files
+// Serve frontend static files (index: false so GET / always runs through renderSeoPage for SSR SEO/JSON-LD)
 app.use(express.static(path.join(__dirname, 'public'), {
+  index: false,
   maxAge: 0,
   etag: true
 }));
