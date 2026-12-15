@@ -5413,7 +5413,7 @@ async function renderSeoPage(req, res) {
       .map(v => resolveVideoThumbnail(v))
       .sort((a, b) => new Date(b.publishedAt || b.createdAt || 0) - new Date(a.publishedAt || a.createdAt || 0));
 
-    let title = 'Rêve de Q — Vidéos Porno Amateur & Sexe Gratuit (18+)';
+    let title = 'Rêve de Q — Vidéos Amateurs Françaises';
     let description = 'Regardez les meilleures vidéos de porno amateur, sexe réel et baise française 100% gratuites sur Rêve de Q (revedeq.fr). Streaming porno gratuit, sextape et vidéos X exclusives sans inscription.';
     let canonical = `${siteUrl}${req.path === '/' ? '' : req.path}`;
     let ogImage = `${siteUrl}/revedeq-banner.png`;
@@ -5433,10 +5433,18 @@ async function renderSeoPage(req, res) {
     }
 
     if (videoId) {
-      const video = (db.videos || []).find(v => v.id === videoId);
+      const video = (db.videos || []).find(v => v.id === videoId && v.status === 'approved');
       if (video) {
-        title = `${video.title || 'Vidéo Porno'} - Porno Amateur 100% Gratuit | Rêve de Q`;
-        description = (video.description || `Regardez la vidéo porno "${video.title}" en streaming amateur 100% gratuit sur Rêve de Q.`).substring(0, 160);
+        title = `${video.title || 'Vidéo Amateur'} | Rêve de Q`;
+        const videoCatNames = (Array.isArray(video.categories) && video.categories.length > 0 ? video.categories : (video.category ? [video.category] : []))
+          .map(cid => {
+            const found = (db.categories || []).find(c => c.id === cid || c.name === cid);
+            return found ? found.name : cid;
+          })
+          .filter(Boolean);
+        const tagsSnippet = videoCatNames.length > 0 ? ` Étiquettes : ${videoCatNames.join(', ')}.` : '';
+        const baseDesc = (video.description || `Regardez "${video.title}" (${video.region || 'France'}) en streaming amateur gratuit sur Rêve de Q.`).trim();
+        description = `${baseDesc}${tagsSnippet}`.substring(0, 160);
         canonical = `${siteUrl}${buildVideoPath(video)}`;
         ogImage = video.thumbnail || ogImage;
 
@@ -5487,7 +5495,7 @@ async function renderSeoPage(req, res) {
         c.id && (c.id.toLowerCase() === cleanSlug || c.id.toLowerCase().replace(/_/g, '-') === cleanSlug)
       );
       if (cat) {
-        title = `Vidéos Porno ${cat.name} Amateur 100% Gratuit (18+) | Rêve de Q`;
+        title = `${cat.name} — Vidéos Amateurs | Rêve de Q`;
         description = `Découvrez notre sélection de vidéos porno amateur dans la catégorie "${cat.name}". Streaming porno français 100% gratuit et sans inscription sur Rêve de Q.`;
         canonical = `${siteUrl}/categorie/${encodeURIComponent(cleanSlug)}`;
         const catSchema = {
@@ -5683,6 +5691,17 @@ async function renderSeoPage(req, res) {
 
     if (ssrCardsHtml) {
       html = html.replace('<!-- Dynamic Video Cards injected via JS -->', ssrCardsHtml);
+    }
+
+    const approvedCategories = (db.categories || []).filter(c => c && !c.isSystem && c.id !== 'all' && c.status !== 'pending');
+    const ssrCategoryLinksHtml = approvedCategories.slice(0, 40).map(c => {
+      const slug = encodeURIComponent(String(c.id || '').toLowerCase().replace(/_/g, '-'));
+      const safeName = escapeHtmlServer(c.name || c.id);
+      const safeId = escapeHtmlServer(c.id || '');
+      return `<a href="/categorie/${slug}" onclick="quickFilterByTag('${safeId}'); return false;">${safeName}</a>`;
+    }).join(' • ');
+    if (ssrCategoryLinksHtml) {
+      html = html.replace('<!-- Dynamic SSR Category Links -->', ssrCategoryLinksHtml);
     }
 
     if (activeCityObj || activeRegionObj || activeCatObj) {
