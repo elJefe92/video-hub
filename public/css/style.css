@@ -7950,8 +7950,8 @@ body.theme-light .btn-secondary-danger {
     box-sizing: border-box !important;
   }
 
-  .profile-actions-bar .btn,
-  .profile-actions-bar button {
+  .profile-actions-bar .btn:not(.hidden),
+  .profile-actions-bar button:not(.hidden) {
     width: 100% !important;
     min-height: 46px !important;
     display: flex !important;
@@ -9125,9 +9125,13 @@ body.theme-light .watch-video-title {
 /* ==================== VIP VISIBILITY (AVAILABLE VIA SUPPORT TICKET) ==================== */
 /* Ensure .hidden ALWAYS wins and completely hides the element */
 .hidden,
+[hidden],
 .hidden.vip-admin-only,
+.profile-actions-bar .hidden,
 body.is-admin .hidden,
-body.is-admin .hidden.vip-admin-only {
+body.is-admin .hidden.vip-admin-only,
+body:not(.is-admin) #btnAdminAccess,
+body:not(.is-admin) #sideAdminItem {
   display: none !important;
 }
 

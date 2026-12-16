@@ -96,6 +96,20 @@ const AUTH = {
       document.body.classList.remove('is-admin');
     }
 
+    // Admin links in sidebar & profile: STRICTLY visible only for admin account
+    [sideAdminItem, btnAdminAccess].forEach(el => {
+      if (!el) return;
+      if (isAdmin) {
+        el.classList.remove('hidden');
+        el.removeAttribute('hidden');
+        el.style.display = '';
+      } else {
+        el.classList.add('hidden');
+        el.setAttribute('hidden', '');
+        el.style.display = 'none';
+      }
+    });
+
     if (this.user) {
       // Header status
       if (authBtn) {
@@ -115,15 +129,6 @@ const AUTH = {
 
       // Auto-fill user credentials across all forms (Nous contacter, Déposer une vidéo, Signalement...)
       autoFillUserCredentials(this.user);
-
-      // Admin button in sidebar & profile ONLY for ia.project.pro2k26@gmail.com
-      if (isAdmin) {
-        if (sideAdminItem) sideAdminItem.classList.remove('hidden');
-        if (btnAdminAccess) btnAdminAccess.classList.remove('hidden');
-      } else {
-        if (sideAdminItem) sideAdminItem.classList.add('hidden');
-        if (btnAdminAccess) btnAdminAccess.classList.add('hidden');
-      }
 
       // Profile tab
       if (authView) authView.classList.add('hidden');
