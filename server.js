@@ -482,6 +482,32 @@ function getClientIp(req) {
 
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+const ADMIN_TRUSTED_IP_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours
+
+function hashTrustedAdminIp(ip) {
+  return crypto.createHmac('sha256', JWT_SECRET).update(`admin_trusted_ip:${String(ip || '').trim()}`).digest('hex');
+}
+
+function isTrustedAdminIp(db, ip) {
+  if (!ip || ip === 'unknown' || !db || !Array.isArray(db.adminTrustedIps)) return false;
+  const targetHash = hashTrustedAdminIp(ip);
+  const now = Date.now();
+  return db.adminTrustedIps.some(entry => entry && entry.ipHash === targetHash && Number(entry.expiresAt) > now);
+}
+
+function rememberTrustedAdminIp(db, ip) {
+  if (!ip || ip === 'unknown' || !db) return;
+  const now = Date.now();
+  const targetHash = hashTrustedAdminIp(ip);
+  const existing = Array.isArray(db.adminTrustedIps) ? db.adminTrustedIps : [];
+  const pruned = existing.filter(entry => entry && entry.ipHash !== targetHash && Number(entry.expiresAt) > now);
+  pruned.push({
+    ipHash: targetHash,
+    verifiedAt: now,
+    expiresAt: now + ADMIN_TRUSTED_IP_TTL_MS
+  });
+  db.adminTrustedIps = pruned.slice(-10);
+}
 const RATE_LIMIT_LOCK_MS = 15 * 60 * 1000; // 15 minutes lock
 
 function checkIpRateLimit(map, clientIp, maxAttempts = RATE_LIMIT_MAX, windowMs = RATE_LIMIT_WINDOW_MS, lockMs = RATE_LIMIT_LOCK_MS) {
@@ -1399,8 +1425,10 @@ app.post('/api/auth/login', async (req, res) => {
     saveDb(db);
     await syncDbToCloud(db);
 
-    // Double authentification (2FA) par code e-mail pour l'administrateur
-    if (getMailTransporter() && user.email) {
+    // Double authentification (2FA) par code e-mail pour l'administrateur uniquement sur une nouvelle IP (mémorisée 30 jours)
+    if (isTrustedAdminIp(db, clientIp)) {
+      addLog('Connexion Admin (IP de confiance)', `Administrateur ${user.username} connecté depuis une IP mémorisée`);
+    } else if (getMailTransporter() && user.email) {
       const code2fa = crypto.randomInt(100000, 1000000).toString();
       const codeHash = bcrypt.hashSync(code2fa, 8);
       const emailSent = await sendRobustEmail({
@@ -1494,12 +1522,16 @@ app.post('/api/auth/verify-admin-2fa', async (req, res) => {
     return res.status(404).json({ error: 'Compte administrateur introuvable.' });
   }
 
+  rememberTrustedAdminIp(db, clientIp);
+  saveDb(db);
+  await syncDbToCloud(db);
+
   const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = user;
-  addLog('Connexion Admin 2FA', `Administrateur ${user.username} connecté avec 2FA`);
+  addLog('Connexion Admin 2FA', `Administrateur ${user.username} connecté avec 2FA (IP mémorisée 30 jours)`);
 
   res.json({
-    message: 'Vérification 2FA réussie ! Bienvenue Administrateur.',
+    message: 'Vérification 2FA réussie ! Votre IP est mémorisée pour 30 jours.',
     token,
     user: userSafe
   });

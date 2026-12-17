@@ -90,6 +90,7 @@ function normalizeData(db) {
   if (!Array.isArray(db.logs)) db.logs = [];
   if (!Array.isArray(db.faqs)) db.faqs = [];
   if (!Array.isArray(db.newsletterSubscribers)) db.newsletterSubscribers = [];
+  if (!Array.isArray(db.adminTrustedIps)) db.adminTrustedIps = [];
 
   // Ensure admin user is always present
   const adminExists = db.users.some(u => (u.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com');
@@ -245,6 +246,17 @@ function mergeDbStates(local, remote) {
     if (k) newsletterMap.set(k, s);
   });
 
+  // Merge adminTrustedIps uniquely by ipHash (keep latest expiresAt)
+  const trustedIpMap = new Map();
+  const nowTs = Date.now();
+  [...(remote.adminTrustedIps || []), ...(local.adminTrustedIps || [])].forEach(entry => {
+    if (!entry || !entry.ipHash || !entry.expiresAt || entry.expiresAt <= nowTs) return;
+    const prev = trustedIpMap.get(entry.ipHash);
+    if (!prev || entry.expiresAt > prev.expiresAt) {
+      trustedIpMap.set(entry.ipHash, entry);
+    }
+  });
+
   return {
     ...remote,
     ...local,
@@ -255,7 +267,8 @@ function mergeDbStates(local, remote) {
     contactMessages: Array.from(contactMap.values()),
     messages: Array.from(directMessagesMap.values()),
     comments: allComments,
-    newsletterSubscribers: Array.from(newsletterMap.values())
+    newsletterSubscribers: Array.from(newsletterMap.values()),
+    adminTrustedIps: Array.from(trustedIpMap.values()).slice(-10)
   };
 }
 
