@@ -1054,7 +1054,7 @@ async function loadVideos(cat = activeCategory, searchQuery = '', append = false
     if (searchQuery && !document.getElementById('searchInput')?.value) {
       queryString += `&q=${encodeURIComponent(searchQuery)}`;
     }
-    const res = await fetch(`/api/videos?${queryString}&page=${currentServerPage}&limit=${SERVER_PAGE_LIMIT}&_t=${Date.now()}`, {
+    const res = await fetch(`/api/videos?${queryString}&page=${currentServerPage}&limit=${SERVER_PAGE_LIMIT}`, {
       cache: 'no-store',
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -1665,7 +1665,7 @@ async function loadExplorerData(shouldScroll = false) {
 
       // Fetch matching videos
       const queryCats = Array.from(selectedExplorerTags).join(',');
-      const vidRes = await fetch(`/api/videos?categories=${encodeURIComponent(queryCats)}&_t=${Date.now()}`, {
+      const vidRes = await fetch(`/api/videos?categories=${encodeURIComponent(queryCats)}`, {
         cache: 'no-store',
         headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
       });

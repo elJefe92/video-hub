@@ -42,9 +42,20 @@ function isSafeHttpOrUploadUrl(url) {
   }
 }
 
+function getCachedAvatarUrl(userId, avatarValue) {
+  if (!avatarValue || typeof avatarValue !== 'string') return avatarValue;
+  if (!avatarValue.startsWith('data:image/')) return avatarValue;
+  if (!userId) return avatarValue;
+  const hash = crypto.createHash('sha1').update(avatarValue).digest('hex').slice(0, 10);
+  return `/api/avatars/${encodeURIComponent(userId)}?v=${hash}`;
+}
+
 function sanitizePublicVideo(video) {
   if (!video || typeof video !== 'object') return video;
   const { authorEmail, likedBy, ratings, viewedBy, ...safeVideo } = video;
+  if (safeVideo.authorAvatar && typeof safeVideo.authorAvatar === 'string' && safeVideo.authorAvatar.startsWith('data:image/') && safeVideo.authorId) {
+    safeVideo.authorAvatar = getCachedAvatarUrl(safeVideo.authorId, safeVideo.authorAvatar);
+  }
   return safeVideo;
 }
 
@@ -2115,9 +2126,35 @@ app.put('/api/user/profile', authenticate, upload.single('avatarFile'), async (r
 
 // ---------------- CATEGORIES ROUTES ----------------
 // Public: only approved categories
+app.get('/api/avatars/:userId', async (req, res) => {
+  const userId = String(req.params.userId || '').trim();
+  if (!userId) return res.status(404).end();
+  const db = loadDb();
+  const user = (db.users || []).find(u => u.id === userId);
+  let avatarData = user && typeof user.avatar === 'string' ? user.avatar : '';
+  if (!avatarData.startsWith('data:image/')) {
+    const vid = (db.videos || []).find(v => v.authorId === userId && typeof v.authorAvatar === 'string' && v.authorAvatar.startsWith('data:image/'));
+    if (vid) avatarData = vid.authorAvatar;
+  }
+  const match = avatarData.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return res.status(404).end();
+  const mimeType = match[1] === 'image/jpg' ? 'image/jpeg' : match[1];
+  const buffer = Buffer.from(match[2], 'base64');
+  res.removeHeader('Pragma');
+  res.removeHeader('Expires');
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400');
+  return res.send(buffer);
+});
+
 app.get('/api/categories', (req, res) => {
   const db = loadDb();
   const approved = (db.categories || []).filter(c => c.status !== 'pending');
+  if (!req.headers.authorization) {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+  }
   res.json({ categories: approved });
 });
 
@@ -2550,9 +2587,15 @@ app.get('/api/videos', optionalAuthenticate, async (req, res) => {
     hasMore = startIdx + pagedVideos.length < total;
   }
 
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
-  res.set('Pragma', 'no-cache');
-  res.set('Expires', '0');
+  if (!req.headers.authorization && !req.query.userId) {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=300');
+  } else {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+  }
   res.json({
     videos: pagedVideos,
     total,
@@ -2639,6 +2682,11 @@ app.get('/api/explorer', async (req, res) => {
       };
     });
 
+  if (!req.headers.authorization) {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+  }
   res.json({
     totalVideos: approved.length,
     categories: categoriesWithVideos
@@ -5229,8 +5277,14 @@ ${SEO_CITIES.map(c => `- ${c.name} (${c.dept}, ${c.regionName}) : ${SITE_URL}/vi
 // Serve frontend static files (index: false so GET / always runs through renderSeoPage for SSR SEO/JSON-LD)
 app.use(express.static(path.join(__dirname, 'public'), {
   index: false,
-  maxAge: 0,
-  etag: true
+  etag: true,
+  setHeaders: (res, filePath) => {
+    if (/\.(?:css|js|png|jpe?g|webp|svg|ico|woff2?|ttf)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400');
+    }
+  }
 }));
 
 function escapeHtmlServer(str) {
@@ -5941,7 +5995,7 @@ async function renderSeoPage(req, res) {
     }
 
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.set('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
     return res.send(html);
   } catch (err) {
     return res.sendFile(indexHtmlPath);
