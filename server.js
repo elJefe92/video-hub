@@ -493,21 +493,76 @@ function getClientIp(req) {
 
 const RATE_LIMIT_MAX = 5;
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const ADMIN_TRUSTED_IP_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 jours
+const ADMIN_TRUSTED_IP_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 jours
+const ADMIN_DEVICE_COOKIE = 'rdq_admin_device';
+
+function normalizeIpForTrust(ip) {
+  let clean = String(ip || '').trim().toLowerCase();
+  if (!clean || clean === 'unknown') return '';
+  if (clean.startsWith('::ffff:')) clean = clean.slice(7);
+  // IPv6: utiliser le préfixe /64 (même box Wi-Fi pour Mac + iPhone + adresses IPv6 temporaires iOS)
+  if (clean.includes(':')) {
+    const [left, right] = clean.split('::');
+    const leftParts = left ? left.split(':').filter(Boolean) : [];
+    const rightParts = right ? right.split(':').filter(Boolean) : [];
+    const missing = Math.max(0, 8 - (leftParts.length + rightParts.length));
+    const full = clean.includes('::')
+      ? [...leftParts, ...Array(missing).fill('0'), ...rightParts]
+      : leftParts;
+    return full.slice(0, 4).map(p => p.padStart(4, '0')).join(':') + '::/64';
+  }
+  return clean;
+}
 
 function hashTrustedAdminIp(ip) {
-  return crypto.createHmac('sha256', JWT_SECRET).update(`admin_trusted_ip:${String(ip || '').trim()}`).digest('hex');
+  const normalized = normalizeIpForTrust(ip);
+  return crypto.createHmac('sha256', JWT_SECRET).update(`admin_trusted_ip:${normalized}`).digest('hex');
+}
+
+function getCookieValue(req, name) {
+  const raw = req.headers && req.headers.cookie;
+  if (!raw) return '';
+  const parts = String(raw).split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return '';
+}
+
+function hasValidAdminDeviceCookie(req, userId) {
+  try {
+    const token = getCookieValue(req, ADMIN_DEVICE_COOKIE);
+    if (!token) return false;
+    const decoded = jwt.verify(token, JWT_SECRET);
+    return decoded && decoded.type === 'admin_trusted_device' && decoded.userId === userId;
+  } catch (e) {
+    return false;
+  }
+}
+
+function setAdminDeviceCookie(res, userId) {
+  const deviceToken = jwt.sign({ userId, type: 'admin_trusted_device' }, JWT_SECRET, { expiresIn: '90d' });
+  const maxAgeSec = 90 * 24 * 60 * 60;
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const cookie = `${ADMIN_DEVICE_COOKIE}=${encodeURIComponent(deviceToken)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${isProd ? '; Secure' : ''}`;
+  res.setHeader('Set-Cookie', cookie);
 }
 
 function isTrustedAdminIp(db, ip) {
-  if (!ip || ip === 'unknown' || !db || !Array.isArray(db.adminTrustedIps)) return false;
+  const normalized = normalizeIpForTrust(ip);
+  if (!normalized || !db || !Array.isArray(db.adminTrustedIps)) return false;
   const targetHash = hashTrustedAdminIp(ip);
   const now = Date.now();
   return db.adminTrustedIps.some(entry => entry && entry.ipHash === targetHash && Number(entry.expiresAt) > now);
 }
 
 function rememberTrustedAdminIp(db, ip) {
-  if (!ip || ip === 'unknown' || !db) return;
+  const normalized = normalizeIpForTrust(ip);
+  if (!normalized || !db) return;
   const now = Date.now();
   const targetHash = hashTrustedAdminIp(ip);
   const existing = Array.isArray(db.adminTrustedIps) ? db.adminTrustedIps : [];
@@ -517,7 +572,7 @@ function rememberTrustedAdminIp(db, ip) {
     verifiedAt: now,
     expiresAt: now + ADMIN_TRUSTED_IP_TTL_MS
   });
-  db.adminTrustedIps = pruned.slice(-10);
+  db.adminTrustedIps = pruned.slice(-15);
 }
 const RATE_LIMIT_LOCK_MS = 15 * 60 * 1000; // 15 minutes lock
 
@@ -1378,7 +1433,7 @@ app.post('/api/auth/login', async (req, res) => {
     }
   }
 
-  await syncDbFromCloud();
+  await syncDbFromCloud(true);
   const db = loadDb();
   const persistentLockKey = `login_${clientIp}`;
   const pLock = checkPersistentLock(db, persistentLockKey);
@@ -1436,9 +1491,13 @@ app.post('/api/auth/login', async (req, res) => {
     saveDb(db);
     await syncDbToCloud(db);
 
-    // Double authentification (2FA) par code e-mail pour l'administrateur uniquement sur une nouvelle IP (mémorisée 30 jours)
-    if (isTrustedAdminIp(db, clientIp)) {
-      addLog('Connexion Admin (IP de confiance)', `Administrateur ${user.username} connecté depuis une IP mémorisée`);
+    // Double authentification (2FA) par code e-mail pour l'administrateur uniquement sur une nouvelle IP / appareil (mémorisés 90 jours)
+    if (isTrustedAdminIp(db, clientIp) || hasValidAdminDeviceCookie(req, user.id)) {
+      rememberTrustedAdminIp(db, clientIp);
+      setAdminDeviceCookie(res, user.id);
+      saveDb(db);
+      await syncDbToCloud(db);
+      addLog('Connexion Admin (IP/Appareil de confiance)', `Administrateur ${user.username} connecté sans 2FA (IP/appareil mémorisé)`);
     } else if (getMailTransporter() && user.email) {
       const code2fa = crypto.randomInt(100000, 1000000).toString();
       const codeHash = bcrypt.hashSync(code2fa, 8);
@@ -1534,15 +1593,16 @@ app.post('/api/auth/verify-admin-2fa', async (req, res) => {
   }
 
   rememberTrustedAdminIp(db, clientIp);
+  setAdminDeviceCookie(res, user.id);
   saveDb(db);
   await syncDbToCloud(db);
 
   const token = jwt.sign({ userId: user.id, type: 'session' }, JWT_SECRET, { expiresIn: '30d' });
   const { passwordHash: _, ...userSafe } = user;
-  addLog('Connexion Admin 2FA', `Administrateur ${user.username} connecté avec 2FA (IP mémorisée 30 jours)`);
+  addLog('Connexion Admin 2FA', `Administrateur ${user.username} connecté avec 2FA (IP & appareil mémorisés 90 jours)`);
 
   res.json({
-    message: 'Vérification 2FA réussie ! Votre IP est mémorisée pour 30 jours.',
+    message: 'Vérification 2FA réussie ! Votre IP et cet appareil sont mémorisés pour 90 jours.',
     token,
     user: userSafe
   });
