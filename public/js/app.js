@@ -1054,12 +1054,14 @@ async function loadVideos(cat = activeCategory, searchQuery = '', append = false
     if (searchQuery && !document.getElementById('searchInput')?.value) {
       queryString += `&q=${encodeURIComponent(searchQuery)}`;
     }
-    const res = await fetch(`/api/videos?${queryString}&page=${currentServerPage}&limit=${SERVER_PAGE_LIMIT}`, {
-      cache: 'no-store',
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache'
-      }
+    const isAdminViewer = typeof AUTH !== 'undefined' && typeof AUTH.isAdmin === 'function' && AUTH.isAdmin();
+    const adminCacheBust = isAdminViewer ? `&_t=${Date.now()}` : '';
+    const fetchHeaders = isAdminViewer && AUTH.token
+      ? { 'Authorization': `Bearer ${AUTH.token}`, 'Cache-Control': 'no-cache' }
+      : {};
+    const res = await fetch(`/api/videos?${queryString}&page=${currentServerPage}&limit=${SERVER_PAGE_LIMIT}${adminCacheBust}`, {
+      cache: isAdminViewer ? 'no-store' : 'default',
+      headers: fetchHeaders
     });
     const data = await res.json();
     const fetched = data.videos || [];
