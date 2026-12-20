@@ -2621,9 +2621,10 @@ app.get('/api/videos', optionalAuthenticate, async (req, res) => {
     const author = !isGuestUpload
       ? ((v.authorId ? userMap[v.authorId] : null) || (v.authorName ? userByNameMap[String(v.authorName).trim().toLowerCase()] : null))
       : null;
+    const rawAuthorAvatar = author?.avatar || v.authorAvatar || null;
     return {
       ...sanitizePublicVideo(v),
-      authorAvatar: author?.avatar || v.authorAvatar || null,
+      authorAvatar: getCachedAvatarUrl(author?.id || v.authorId, rawAuthorAvatar),
       authorHasAccount: Boolean(author),
       creatorBadge: author?.creatorBadge || v.creatorBadge || null
     };
