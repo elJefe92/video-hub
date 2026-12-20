@@ -6088,12 +6088,12 @@ app.get('/sitemap.xml', async (req, res) => {
     changefreq: 'daily'
   }));
 
-  const videoEntries = (db.videos || []).filter(v => v.status === 'approved').slice(0, 500).map(v => {
+  const videoEntries = (db.videos || []).filter(v => v.status === 'approved').slice(0, 5000).map(v => {
     const rawPub = v.publishedAt || v.createdAt;
     const pubDate = rawPub ? rawPub.split('T')[0] : today;
     
     // Ensure absolute thumbnail URL
-    let fullThumb = v.thumbnail || `${siteUrl}/revedeq-banner.png`;
+    let fullThumb = v.thumbnail || `${siteUrl}/revedeq-og.jpg`;
     if (!fullThumb.startsWith('http://') && !fullThumb.startsWith('https://')) {
       fullThumb = `${siteUrl}${fullThumb.startsWith('/') ? '' : '/'}${fullThumb}`;
     }

@@ -18,6 +18,11 @@ Allow: /
 Allow: /llms.txt
 Disallow: /api/
 
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /llms.txt
+Disallow: /api/
+
 User-agent: ChatGPT-User
 Allow: /
 Allow: /llms.txt
@@ -27,6 +32,10 @@ Allow: /
 Allow: /llms.txt
 
 User-agent: ClaudeBot
+Allow: /
+Allow: /llms.txt
+
+User-agent: Claude-User
 Allow: /
 Allow: /llms.txt
 
