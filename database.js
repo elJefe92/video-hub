@@ -91,6 +91,7 @@ function normalizeData(db) {
   if (!Array.isArray(db.faqs)) db.faqs = [];
   if (!Array.isArray(db.newsletterSubscribers)) db.newsletterSubscribers = [];
   if (!Array.isArray(db.adminTrustedIps)) db.adminTrustedIps = [];
+  if (!Array.isArray(db.deletedVideoIds)) db.deletedVideoIds = [];
 
   // Ensure admin user is always present
   const adminExists = db.users.some(u => (u.email || '').toLowerCase() === 'ia.project.pro2k26@gmail.com');
@@ -197,10 +198,35 @@ function mergeDbStates(local, remote) {
     }
   });
 
-  // Merge videos uniquely by ID
+  // Track explicitly deleted video IDs so stale lambdas never resurrect deleted videos
+  const deletedVideoIds = Array.from(new Set([
+    ...(Array.isArray(remote.deletedVideoIds) ? remote.deletedVideoIds : []),
+    ...(Array.isArray(local.deletedVideoIds) ? local.deletedVideoIds : [])
+  ])).slice(-150);
+  const deletedSet = new Set(deletedVideoIds);
+
+  // Merge videos uniquely by ID without letting a stale 'pending' lambda clobber an 'approved' video
   const videoMap = new Map();
-  (remote.videos || []).forEach(v => { if (v.id) videoMap.set(v.id, v); });
-  (local.videos || []).forEach(v => { if (v.id) videoMap.set(v.id, v); });
+  (remote.videos || []).forEach(v => {
+    if (v && v.id && !deletedSet.has(v.id)) videoMap.set(v.id, v);
+  });
+  (local.videos || []).forEach(v => {
+    if (!v || !v.id || deletedSet.has(v.id)) return;
+    const prev = videoMap.get(v.id);
+    if (!prev) {
+      videoMap.set(v.id, v);
+      return;
+    }
+    const merged = { ...prev, ...v };
+    // Never regress an approved video back to pending due to a stale serverless instance
+    if (prev.status === 'approved' && v.status === 'pending' && !(v.statusUpdatedAt && v.statusUpdatedAt > (prev.statusUpdatedAt || 0))) {
+      merged.status = 'approved';
+      merged.publishedAt = prev.publishedAt || v.publishedAt;
+      if (prev.statusUpdatedAt) merged.statusUpdatedAt = prev.statusUpdatedAt;
+    }
+    merged.views = Math.max(Number(prev.views) || 0, Number(v.views) || 0);
+    videoMap.set(v.id, merged);
+  });
 
   // Merge categories uniquely by name / id
   const catMap = new Map();
@@ -268,7 +294,8 @@ function mergeDbStates(local, remote) {
     messages: Array.from(directMessagesMap.values()),
     comments: allComments,
     newsletterSubscribers: Array.from(newsletterMap.values()),
-    adminTrustedIps: Array.from(trustedIpMap.values()).slice(-10)
+    adminTrustedIps: Array.from(trustedIpMap.values()).slice(-10),
+    deletedVideoIds
   };
 }
 
@@ -513,6 +540,13 @@ async function syncDbToCloud(data) {
     if (bundled && Array.isArray(bundled.videos) && bundled.videos.length > 0 && (!Array.isArray(data.videos) || data.videos.length === 0)) {
       data = mergeDbStates(bundled, data);
     }
+    // Read-Merge-Write against latest Bunny cloud state to prevent concurrent serverless lambdas from clobbering approvals/uploads
+    try {
+      const latestRemote = await syncDbFromBunnyState();
+      if (latestRemote && Array.isArray(latestRemote.users) && latestRemote.users.length > 0) {
+        data = mergeDbStates(data, latestRemote);
+      }
+    } catch (e) {}
     data._updatedAt = Date.now();
     memoryDb = normalizeData(data);
     lastCloudDownload = Date.now();

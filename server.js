@@ -129,7 +129,7 @@ app.use((req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    syncDbFromCloud()
+    syncDbFromCloud(req.method !== 'GET')
       .then(() => next())
       .catch(() => next());
   } else {
@@ -3959,6 +3959,7 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
 
   video.status = 'approved';
   video.publishedAt = new Date().toISOString();
+  video.statusUpdatedAt = Date.now();
 
   // Notify author if registered user
   if (video.authorId) {
@@ -4094,6 +4095,8 @@ app.post('/api/admin/videos/:id/reject', requireAdmin, async (req, res) => {
   }
 
   const removed = db.videos.splice(index, 1)[0];
+  if (!Array.isArray(db.deletedVideoIds)) db.deletedVideoIds = [];
+  if (removed && removed.id && !db.deletedVideoIds.includes(removed.id)) db.deletedVideoIds.push(removed.id);
   
   // Remove comments associated with this video
   db.comments = (db.comments || []).filter(c => c.videoId !== videoId);
@@ -4126,6 +4129,8 @@ app.delete('/api/admin/videos/:id', requireAdmin, async (req, res) => {
   }
 
   const removed = db.videos.splice(index, 1)[0];
+  if (!Array.isArray(db.deletedVideoIds)) db.deletedVideoIds = [];
+  if (removed && removed.id && !db.deletedVideoIds.includes(removed.id)) db.deletedVideoIds.push(removed.id);
   db.comments = (db.comments || []).filter(c => c.videoId !== videoId);
   (db.users || []).forEach(u => {
     if (Array.isArray(u.favorites)) {
@@ -4491,6 +4496,11 @@ app.post('/api/admin/reports/:id/resolve', requireAdmin, async (req, res) => {
   const rep = db.reports.find(r => r.id === req.params.id);
   if (!rep) return res.status(404).json({ error: 'Signalement introuvable.' });
 
+  if (deletedVideo && deletedVideo.id) {
+    if (!Array.isArray(db.deletedVideoIds)) db.deletedVideoIds = [];
+    if (!db.deletedVideoIds.includes(deletedVideo.id)) db.deletedVideoIds.push(deletedVideo.id);
+  }
+
   rep.status = 'resolved';
   rep.resolvedAt = new Date().toISOString();
   saveDb(db);
@@ -4522,6 +4532,11 @@ app.post('/api/admin/reports/:id/delete-video', requireAdmin, async (req, res) =
     if (idx !== -1) {
       deletedVideo = db.videos.splice(idx, 1)[0];
     }
+  }
+
+  if (deletedVideo && deletedVideo.id) {
+    if (!Array.isArray(db.deletedVideoIds)) db.deletedVideoIds = [];
+    if (!db.deletedVideoIds.includes(deletedVideo.id)) db.deletedVideoIds.push(deletedVideo.id);
   }
 
   rep.status = 'resolved';
