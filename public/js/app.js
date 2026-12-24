@@ -65,13 +65,26 @@ window.rdqTrackEvent = function(eventName, eventData = {}) {
   } catch (e) {}
 };
 
-document.addEventListener('DOMContentLoaded', async () => {
-  initCampaignAttribution();
-  initTheme();
+let _rdqAppBootstrapped = false;
+
+function isAgeGatePassed() {
+  if (document.documentElement.classList.contains('age-verified')) return true;
+  try {
+    const verifiedUntil = localStorage.getItem('videohub_age_verified_until');
+    return Boolean(verifiedUntil && Date.now() < parseInt(verifiedUntil, 10));
+  } catch (e) {
+    return false;
+  }
+}
+
+async function bootstrapVerifiedApp() {
+  if (_rdqAppBootstrapped) return;
+  _rdqAppBootstrapped = true;
+
   await AUTH.init();
   await loadCategories();
-  await loadVideos();
   await loadFaqs();
+
   if (AUTH.isAdmin()) {
     await loadAdminStats();
     await loadAdminVideos();
@@ -82,10 +95,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     setInterval(checkUnreadMessagesCount, 10000);
   }
 
-  // Handle URL hash and path routing on load
+  // Handle URL hash and path routing (loads initial videos once for the active route)
   handleUrlHash();
   window.addEventListener('hashchange', handleUrlHash);
   window.addEventListener('popstate', handleUrlHash);
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  initCampaignAttribution();
+  initTheme();
+  if (isAgeGatePassed()) {
+    await bootstrapVerifiedApp();
+  }
 });
 
 // ==================== THEME CONTROLLER (MODE SOMBRE / CLAIR) ====================
@@ -6891,6 +6912,7 @@ function acceptAdultWarning() {
       overlay.style.display = 'none';
     }, 350);
   }
+  bootstrapVerifiedApp();
   scheduleNewsletterPopup();
 }
 

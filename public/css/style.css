@@ -5931,10 +5931,29 @@ body.theme-light .payment-radio.selected {
 /* ─────────────────────────────────────────────────────────────
    MODAL AVERTISSEMENT CONTENU ADULTE (AGE GATE / DISCLAIMER)
    ───────────────────────────────────────────────────────────── */
+html:not(.age-verified),
+html:not(.age-verified) body {
+  overflow: hidden !important;
+  height: 100dvh !important;
+  background-color: #07090f !important;
+}
+
+html:not(.age-verified) .app-header,
+html:not(.age-verified) .app-layout,
+html:not(.age-verified) main,
+html:not(.age-verified) footer,
+html:not(.age-verified) .mobile-bottom-nav {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 .adult-warning-backdrop {
   position: fixed;
   inset: 0;
-  background-color: #000000;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100vh;
+  background: radial-gradient(circle at 50% 25%, rgba(245, 158, 11, 0.14) 0%, #07090f 58%, #04060b 100%);
   z-index: 9999999;
   display: flex;
   align-items: center;
@@ -5943,7 +5962,7 @@ body.theme-light .payment-radio.selected {
   overflow-y: auto;
   opacity: 1;
   visibility: visible;
-  transition: opacity 0.35s ease, visibility 0.35s ease;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
 }
 
 .adult-warning-backdrop.dismissed,
@@ -5955,19 +5974,19 @@ html.age-verified #adultWarningOverlay {
 }
 
 .adult-warning-card {
-  background: #0d1117;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 20px;
-  padding: 44px 34px;
-  max-width: 490px;
+  background: #111622;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-radius: 22px;
+  padding: 40px 36px;
+  max-width: 520px;
   width: 100%;
   text-align: center;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.85);
-  animation: adultModalPop 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 28px 60px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  animation: adultModalPop 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes adultModalPop {
-  0% { transform: scale(0.95); opacity: 0; }
+  0% { transform: scale(0.96); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
 
@@ -5975,87 +5994,174 @@ html.age-verified #adultWarningOverlay {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  margin-bottom: 24px;
-}
-
-.adult-flame-icon {
-  filter: drop-shadow(0 0 10px rgba(249, 115, 22, 0.4));
+  margin-bottom: 18px;
 }
 
 .adult-brand-name {
   font-family: 'Plus Jakarta Sans', 'Outfit', -apple-system, sans-serif;
-  font-size: 1.6rem;
+  font-size: 1.75rem;
   font-weight: 800;
   color: #ffffff;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.adult-brand-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #090d16;
+  font-size: 1.35rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.35);
+}
+
+.adult-warning-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #fbbf24;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 14px;
 }
 
 .adult-warning-title {
   font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif;
-  font-size: 1.1rem;
+  font-size: 1.35rem;
   font-weight: 800;
   color: #ffffff;
-  letter-spacing: 0.8px;
-  text-transform: uppercase;
-  margin: 0 0 16px 0;
+  letter-spacing: -0.015em;
+  margin: 0 0 8px 0;
+}
+
+.adult-warning-sub {
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: #cbd5e1;
+  margin: 0 0 22px 0;
+}
+
+.adult-warning-notice {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 24px;
+  text-align: left;
 }
 
 .adult-warning-text {
   font-size: 0.88rem;
-  line-height: 1.65;
-  color: #94a3b8;
-  margin: 0 0 28px 0;
+  line-height: 1.62;
+  color: #e2e8f0;
+  margin: 0;
+}
+
+.adult-warning-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .btn-adult-enter {
-  display: inline-block;
-  background: transparent;
-  color: #22c55e;
-  border: 1.5px solid #22c55e;
-  border-radius: 9999px;
-  padding: 10px 44px;
-  font-size: 0.92rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  color: #090d16;
+  border: none;
+  border-radius: 12px;
+  padding: 13px 24px;
+  font-size: 0.95rem;
   font-weight: 800;
-  letter-spacing: 1.5px;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   cursor: pointer;
   outline: none;
-  transition: all 0.22s ease;
+  box-shadow: 0 10px 24px -6px rgba(245, 158, 11, 0.45);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
   font-family: inherit;
 }
 
 .btn-adult-enter:hover {
-  background: #22c55e;
-  color: #052e16;
-  box-shadow: 0 0 25px rgba(34, 197, 94, 0.45);
+  filter: brightness(1.06);
+  box-shadow: 0 14px 28px -6px rgba(245, 158, 11, 0.6);
   transform: translateY(-1px);
+}
+
+.btn-adult-enter:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 3px;
 }
 
 .btn-adult-enter:active {
   transform: translateY(1px);
 }
 
+.btn-adult-exit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  background: transparent;
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  padding: 10px 20px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.btn-adult-exit:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
 .adult-warning-footer {
-  font-size: 0.74rem;
-  color: #64748b;
+  font-size: 0.78rem;
+  color: #94a3b8;
   line-height: 1.5;
-  margin: 24px 0 0 0;
+  margin: 20px 0 0 0;
 }
 
 @media (max-width: 480px) {
+  .adult-warning-backdrop {
+    padding: 16px;
+  }
   .adult-warning-card {
-    padding: 32px 20px;
-    border-radius: 16px;
+    padding: 28px 20px;
+    border-radius: 18px;
   }
   .adult-brand-name {
-    font-size: 1.35rem;
+    font-size: 1.5rem;
   }
   .adult-warning-title {
-    font-size: 1rem;
+    font-size: 1.18rem;
+  }
+  .adult-warning-sub {
+    font-size: 0.86rem;
   }
   .adult-warning-text {
-    font-size: 0.82rem;
+    font-size: 0.84rem;
   }
 }
 

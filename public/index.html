@@ -72,7 +72,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Outfit:wght@500;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=8.21">
+  <link rel="stylesheet" href="/css/style.css?v=8.22">
   <script>
     // Vérification immédiate anti-clignotement (1h de validité)
     (function() {
@@ -88,28 +88,37 @@
 <body>
 
   <!-- AVERTISSEMENT CONTENU ADULTE (AGE GATE / DISCLAIMER) -->
-  <div id="adultWarningOverlay" class="adult-warning-backdrop">
+  <div id="adultWarningOverlay" class="adult-warning-backdrop" role="dialog" aria-modal="true" aria-labelledby="adultWarningTitle">
     <div class="adult-warning-card">
-      <div class="adult-warning-brand" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:14px;">
-        <span class="adult-brand-name" style="display:inline-flex;align-items:center;gap:8px;font-size:1.6rem;font-weight:800;color:#ffffff;letter-spacing:0.5px;">
+      <div class="adult-warning-brand">
+        <span class="adult-brand-name">
           <span>Rêve&nbsp;de</span>
+          <span class="adult-brand-q" aria-hidden="true">Q</span>
           <span class="visually-hidden">&nbsp;Q</span>
-          <img src="/revedeq-emblem.png" alt="Q" width="36" height="36" style="filter:drop-shadow(0 0 10px rgba(245,158,11,0.6));vertical-align:middle;">
         </span>
       </div>
 
-      <h2 class="adult-warning-title">CONTENU RÉSERVÉ AUX ADULTES</h2>
+      <div class="adult-warning-pill">18+ · Plateforme Française</div>
+      <h2 id="adultWarningTitle" class="adult-warning-title">Contenu réservé aux adultes</h2>
+      <p class="adult-warning-sub">Vidéos amateurs françaises en streaming libre et discret.</p>
 
-      <p class="adult-warning-text">
-        En pénétrant sur ce site, je suis averti que ce site comporte des vidéos, des images et des documents à caractère sexuel pouvant heurter la sensibilité de certaines personnes. Je visite ce site de mon plein gré et renonce à toute poursuite judiciaire contre ses auteurs.
-      </p>
+      <div class="adult-warning-notice">
+        <p class="adult-warning-text">
+          Ce site diffuse des contenus à caractère sexuel strictement réservés à un public majeur et averti. En entrant, je confirme visiter ce site de mon plein gré et respecter la législation de mon pays.
+        </p>
+      </div>
 
-      <button class="btn-adult-enter" id="btnAdultEnter" onclick="acceptAdultWarning()">
-        ENTRER
-      </button>
+      <div class="adult-warning-actions">
+        <button type="button" class="btn-adult-enter" id="btnAdultEnter" onclick="acceptAdultWarning()">
+          J'ai 18 ans ou plus · Entrer
+        </button>
+        <a href="https://www.google.fr" class="btn-adult-exit" rel="noopener noreferrer">
+          Je suis mineur · Quitter
+        </a>
+      </div>
 
       <p class="adult-warning-footer">
-        En cliquant sur « Entrer », je certifie avoir l'âge légal de la majorité dans mon pays.
+        En cliquant sur « Entrer », vous certifiez avoir l'âge légal de la majorité dans votre pays et acceptez nos conditions d'utilisation.
       </p>
     </div>
   </div>
@@ -423,7 +432,7 @@
           </div>
 
           <div class="section-heading">
-            <h3 id="feedHeading">Videos recentes</h3>
+            <h2 id="feedHeading">Vidéos récentes</h2>
           </div>
 
           <!-- Recherche avancée et filtres -->
@@ -1821,7 +1830,7 @@
 
           <!-- Video Header Block : Titre, Auteur, Actions -->
           <div class="watch-header-block">
-            <h1 id="modalVideoTitle" class="watch-video-title">Titre de la vidéo</h1>
+            <h2 id="modalVideoTitle" class="watch-video-title">Titre de la vidéo</h2>
             
             <div class="watch-channel-row">
               <div class="meta-author-wrap">
@@ -3313,7 +3322,7 @@
   <script src="/js/auth.js?v=8.17"></script>
   <script src="/js/upload.js?v=8.16"></script>
   <script src="/js/vip.js?v=8.16"></script>
-  <script src="/js/app.js?v=8.23"></script>
+  <script src="/js/app.js?v=8.24"></script>
   <!-- DELETE ACCOUNT MODAL -->
   <div id="deleteAccountModal" class="modal-overlay hidden" onclick="closeDeleteAccountModal(event)">
     <div class="modal-card" onclick="event.stopPropagation()" style="max-width:420px;position:relative;">
