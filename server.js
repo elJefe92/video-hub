@@ -5173,23 +5173,38 @@ app.post('/api/vip/create-checkout-session', authenticate, async (req, res) => {
 // Verify Stripe Checkout Session and grant VIP
 app.post('/api/vip/verify-session', authenticate, async (req, res) => {
   const { sessionId } = req.body;
-  if (!stripe || !sessionId) {
+  if (!stripe || !sessionId || typeof sessionId !== 'string' || sessionId.length > 150) {
     return res.status(400).json({ error: 'Session Stripe introuvable.' });
   }
 
   try {
     const session = await stripe.checkout.sessions.retrieve(sessionId);
-    if (session.payment_status === 'paid' || session.status === 'complete') {
-      if (session.client_reference_id && session.client_reference_id !== req.user.id) {
+    if (session.payment_status === 'paid' && session.status === 'complete') {
+      if (!session.client_reference_id || session.client_reference_id !== req.user.id) {
         return res.status(403).json({ error: 'Cette session de paiement appartient à un autre compte.' });
       }
       const db = loadDb();
+      if (!Array.isArray(db.processedStripeSessions)) db.processedStripeSessions = [];
+      if (db.processedStripeSessions.includes(sessionId)) {
+        const existingUser = db.users.find(u => u.id === req.user.id);
+        const { passwordHash: _, ...userSafe } = existingUser || req.user;
+        return res.json({
+          success: true,
+          alreadyProcessed: true,
+          message: 'Paiement déjà validé sur votre compte VIP.',
+          user: userSafe
+        });
+      }
       const user = db.users.find(u => u.id === req.user.id);
       if (user) {
         const expiry = new Date();
         expiry.setMonth(expiry.getMonth() + 1);
         user.isVip = true;
         user.vipExpiry = expiry.toISOString().split('T')[0];
+        db.processedStripeSessions.push(sessionId);
+        if (db.processedStripeSessions.length > 2000) {
+          db.processedStripeSessions = db.processedStripeSessions.slice(-2000);
+        }
 
         db.videos.forEach(v => {
           if (v.authorId === user.id) v.isVipAuthor = true;
@@ -5231,7 +5246,7 @@ app.post('/api/vip/subscribe', authenticate, (req, res) => {
     return res.status(404).json({ error: 'Utilisateur introuvable.' });
   }
 
-  const months = durationMonths || 1;
+  const months = Math.min(12, Math.max(1, parseInt(durationMonths, 10) || 1));
   const expiry = new Date();
   expiry.setMonth(expiry.getMonth() + months);
 
