@@ -304,11 +304,21 @@ let memoryDb = null;
 let lastCloudDownload = 0;
 let privateBucketReady = false;
 let cleanedLegacyPublicState = false;
+let supabaseStorageDisabled = false;
+
+function isDisabledSupabaseError(err) {
+  const msg = String(err && (err.message || err.error || err) || '');
+  return /legacy api keys are disabled|invalid api key|jwt/i.test(msg);
+}
 
 async function ensurePrivateBucket() {
-  if (!supabase || privateBucketReady) return true;
+  if (!supabase || supabaseStorageDisabled || privateBucketReady) return !supabaseStorageDisabled;
   try {
     const { data, error } = await supabase.storage.getBucket(PRIVATE_STATE_BUCKET);
+    if (error && isDisabledSupabaseError(error)) {
+      supabaseStorageDisabled = true;
+      return false;
+    }
     if (data && !error) {
       if (data.public) {
         await supabase.storage.updateBucket(PRIVATE_STATE_BUCKET, { public: false });
@@ -472,23 +482,31 @@ async function syncDbFromCloud(force = false) {
     let remoteDb = null;
     let migratedFromLegacy = false;
 
-    if (supabase) {
-      await ensurePrivateBucket();
-      let { data, error } = await supabase.storage.from(PRIVATE_STATE_BUCKET).download(STATE_FILE_NAME);
-
-      if (error || !data) {
-        const legacyRes = await supabase.storage.from(LEGACY_PUBLIC_BUCKET).download(STATE_FILE_NAME);
-        if (!legacyRes.error && legacyRes.data) {
-          data = legacyRes.data;
-          migratedFromLegacy = true;
+    if (supabase && !supabaseStorageDisabled) {
+      const bucketOk = await ensurePrivateBucket();
+      if (bucketOk && !supabaseStorageDisabled) {
+        let { data, error } = await supabase.storage.from(PRIVATE_STATE_BUCKET).download(STATE_FILE_NAME);
+        if (error && isDisabledSupabaseError(error)) {
+          supabaseStorageDisabled = true;
+          data = null;
         }
-      }
 
-      if (data) {
-        const buf = Buffer.from(await data.arrayBuffer());
-        const text = buf.toString('utf-8');
-        if (text && text.trim().length > 0) {
-          remoteDb = JSON.parse(text);
+        if (!supabaseStorageDisabled && (error || !data)) {
+          const legacyRes = await supabase.storage.from(LEGACY_PUBLIC_BUCKET).download(STATE_FILE_NAME);
+          if (legacyRes.error && isDisabledSupabaseError(legacyRes.error)) {
+            supabaseStorageDisabled = true;
+          } else if (!legacyRes.error && legacyRes.data) {
+            data = legacyRes.data;
+            migratedFromLegacy = true;
+          }
+        }
+
+        if (data) {
+          const buf = Buffer.from(await data.arrayBuffer());
+          const text = buf.toString('utf-8');
+          if (text && text.trim().length > 0) {
+            remoteDb = JSON.parse(text);
+          }
         }
       }
     }
@@ -556,24 +574,33 @@ async function syncDbToCloud(data) {
     } catch (e) {}
 
     // Always persist to Bunny Stream state backup so serverless lambdas stay in sync even if Supabase keys are disabled
-    await syncDbToBunnyState(memoryDb);
+    const bunnySaved = await syncDbToBunnyState(memoryDb);
+    let supabaseSaved = false;
 
-    if (supabase) {
-      await ensurePrivateBucket();
-      const jsonStr = JSON.stringify(memoryDb, null, 2);
-      const { error } = await supabase.storage.from(PRIVATE_STATE_BUCKET).upload(STATE_FILE_NAME, jsonStr, {
-        contentType: 'application/json',
-        cacheControl: '0',
-        upsert: true
-      });
-      if (error) {
-        console.error('[Database Cloud Upload Error]:', error.message);
-      } else {
-        cleanupLegacyPublicState().catch(() => {});
+    if (supabase && !supabaseStorageDisabled) {
+      const bucketOk = await ensurePrivateBucket();
+      if (bucketOk && !supabaseStorageDisabled) {
+        const jsonStr = JSON.stringify(memoryDb, null, 2);
+        const { error } = await supabase.storage.from(PRIVATE_STATE_BUCKET).upload(STATE_FILE_NAME, jsonStr, {
+          contentType: 'application/json',
+          cacheControl: '0',
+          upsert: true
+        });
+        if (error) {
+          if (isDisabledSupabaseError(error)) {
+            supabaseStorageDisabled = true;
+          }
+          console.error('[Database Cloud Upload Error]:', error.message);
+        } else {
+          supabaseSaved = true;
+          cleanupLegacyPublicState().catch(() => {});
+        }
       }
     }
+    return Boolean(bunnySaved || supabaseSaved);
   } catch (err) {
     console.error('[Database Cloud Save Error]:', err.message);
+    return false;
   }
 }
 

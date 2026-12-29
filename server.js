@@ -3959,7 +3959,6 @@ app.get('/api/admin/videos', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
-  await syncDbFromCloud(true);
   const db = loadDb();
   const video = db.videos.find(v => v.id === req.params.id);
   if (!video) {
@@ -3982,14 +3981,17 @@ app.post('/api/admin/videos/:id/approve', requireAdmin, async (req, res) => {
   // Update creator badge level
   if (video.authorId) computeCreatorBadge(video.authorId, db);
 
-  saveDb(db);
-  await syncDbToCloud(db);
-
   addLog('Validation Video', `Video "${video.title}" validee et publiee par Admin`);
+  saveDb(db);
+  const cloudSaved = await syncDbToCloud(db);
+  if (!cloudSaved) {
+    return res.status(500).json({ error: 'Erreur de sauvegarde cloud lors de la validation. Veuillez réessayer.' });
+  }
+
   pingIndexNow([`${SITE_URL}${buildVideoPath(video)}`, SITE_URL, `${SITE_URL}/sitemap.xml`]);
   await Promise.race([
     notifyMembersNewVideo(db, video).catch(() => {}),
-    new Promise(resolve => setTimeout(resolve, 6000))
+    new Promise(resolve => setTimeout(resolve, 2500))
   ]);
 
   const resolvedVideo = resolveVideoThumbnail(video);
