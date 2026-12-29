@@ -2,11 +2,42 @@
   "version": 2,
   "builds": [
     {
+      "src": "public/**/*",
+      "use": "@vercel/static"
+    },
+    {
       "src": "server.js",
-      "use": "@vercel/node"
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": [
+          "public/index.html",
+          "data.json"
+        ]
+      }
     }
   ],
   "routes": [
+    {
+      "src": "/(css|js)/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400"
+      },
+      "dest": "/public/$1/$2"
+    },
+    {
+      "src": "/(favicon\\.png|revedeq-.*\\.(?:png|jpg)|logo-mark\\.svg|robots\\.txt|google.*\\.html)",
+      "headers": {
+        "Cache-Control": "public, max-age=604800, s-maxage=2592000, immutable"
+      },
+      "dest": "/public/$1"
+    },
+    {
+      "src": "/uploads/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=604800, s-maxage=2592000, immutable"
+      },
+      "dest": "/public/uploads/$1"
+    },
     {
       "src": "/(.*)",
       "dest": "server.js"

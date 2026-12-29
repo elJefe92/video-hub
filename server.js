@@ -106,7 +106,7 @@ if (process.env.VERCEL_URL) {
   ALLOWED_ORIGINS.add(`https://${process.env.VERCEL_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}`);
 }
 
-app.use(cors({
+app.use('/api', cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     if (
@@ -2213,7 +2213,8 @@ app.get('/api/categories', (req, res) => {
   if (!req.headers.authorization) {
     res.removeHeader('Pragma');
     res.removeHeader('Expires');
-    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600');
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
   }
   res.json({ categories: approved });
 });
@@ -2651,7 +2652,8 @@ app.get('/api/videos', optionalAuthenticate, async (req, res) => {
   if (!req.headers.authorization && !req.query.userId) {
     res.removeHeader('Pragma');
     res.removeHeader('Expires');
-    res.set('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=300');
+    res.set('Cache-Control', 'public, max-age=30, s-maxage=300, stale-while-revalidate=3600');
+    res.set('Vercel-CDN-Cache-Control', 'public, s-maxage=300, stale-while-revalidate=3600');
   } else {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.set('Pragma', 'no-cache');
@@ -2746,7 +2748,8 @@ app.get('/api/explorer', async (req, res) => {
   if (!req.headers.authorization) {
     res.removeHeader('Pragma');
     res.removeHeader('Expires');
-    res.setHeader('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600');
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
   }
   res.json({
     totalVideos: approved.length,
@@ -3875,6 +3878,12 @@ app.get('/api/videos/:id/similar', (req, res) => {
   }
 
   const safeScored = scored.map(sanitizePublicVideo);
+  if (!req.headers.authorization) {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600');
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
+  }
   res.json({ videos: safeScored, similar: safeScored });
 });
 
@@ -5274,6 +5283,12 @@ app.post('/api/vip/subscribe', authenticate, (req, res) => {
 // ---------------- FAQ ROUTE ----------------
 app.get('/api/faq', (req, res) => {
   const db = loadDb();
+  if (!req.headers.authorization) {
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800, stale-while-revalidate=86400');
+    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=1800, stale-while-revalidate=86400');
+  }
   res.json({ faqs: db.faqs });
 });
 
@@ -5361,7 +5376,8 @@ ${SEO_CITIES.map(c => `- ${c.name} (${c.dept}, ${c.regionName}) : ${SITE_URL}/vi
 - Tolérance zéro contre tout contenu illégal (signalement PHAROS & NCMEC, retrait sous 24h via support@revedeq.fr).
 `;
   res.set('Content-Type', 'text/plain; charset=utf-8');
-  res.set('Cache-Control', 'public, max-age=1800');
+  res.set('Cache-Control', 'public, max-age=3600, s-maxage=21600, stale-while-revalidate=86400');
+  res.set('Vercel-CDN-Cache-Control', 'public, s-maxage=21600, stale-while-revalidate=86400');
   res.send(txt);
 });
 
@@ -5765,7 +5781,7 @@ async function renderSeoPage(req, res) {
     let title = 'Rêve de Q — Vidéos Amateurs Françaises';
     let description = 'Regardez les meilleures vidéos de porno amateur, sexe réel et baise française 100% gratuites sur Rêve de Q (revedeq.fr). Streaming porno gratuit, sextape et vidéos X exclusives sans inscription.';
     let canonical = `${siteUrl}${req.path === '/' ? '' : req.path}`;
-    let ogImage = `${siteUrl}/revedeq-banner.png`;
+    let ogImage = `${siteUrl}/revedeq-og.jpg`;
     let extraSchema = '';
     let ssrH1 = 'Rêve de Q - Vidéos Porno Amateur & Sexe Réel Gratuit en France';
     let ssrVideos = approvedVideos.slice(0, 24);
@@ -6033,7 +6049,7 @@ async function renderSeoPage(req, res) {
       const safeTitle = escapeHtmlServer(v.title || 'Vidéo Porno Amateur');
       const safeRegion = escapeHtmlServer(v.region || 'France');
       const safeAuthor = escapeHtmlServer(v.authorName || 'Créateur');
-      const safeThumb = escapeHtmlServer(v.thumbnail || `${siteUrl}/revedeq-banner.png`);
+      const safeThumb = escapeHtmlServer(v.thumbnail || `${siteUrl}/revedeq-og.jpg`);
       const videoHref = buildVideoPath(v);
       return `<article class="video-card ssr-card"><a href="${videoHref}" style="text-decoration:none;color:inherit;display:block;"><div class="video-thumbnail-wrap"><img class="video-thumbnail" src="${safeThumb}" alt="${safeTitle} - Porno amateur ${safeRegion}" loading="lazy"></div><div class="video-card-body"><h3 class="video-card-title">${safeTitle}</h3><div class="video-card-creator-row"><span>${safeAuthor}</span> · <span>${safeRegion}</span></div></div></a></article>`;
     }).join('\n');
@@ -6086,7 +6102,8 @@ async function renderSeoPage(req, res) {
     }
 
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.set('Cache-Control', 'public, max-age=30, s-maxage=120, stale-while-revalidate=600');
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=3600, stale-while-revalidate=86400');
+    res.set('Vercel-CDN-Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
     return res.send(html);
   } catch (err) {
     return res.sendFile(indexHtmlPath);
@@ -6229,7 +6246,8 @@ ${videoEntries.join('\n')}
 </urlset>`;
 
   res.set('Content-Type', 'application/xml; charset=utf-8');
-  res.set('Cache-Control', 'public, max-age=3600');
+  res.set('Cache-Control', 'public, max-age=3600, s-maxage=21600, stale-while-revalidate=86400');
+  res.set('Vercel-CDN-Cache-Control', 'public, s-maxage=21600, stale-while-revalidate=86400');
   res.send(xml);
 });
 
@@ -6250,7 +6268,7 @@ app.get('/rss.xml', async (req, res) => {
     const title = escapeHtmlServer(v.title || 'Vidéo Porno Amateur Rêve de Q');
     const region = escapeHtmlServer(v.region || 'France');
     const desc = escapeHtmlServer((v.description || `${v.title || 'Vidéo amateur'} — Streaming porno amateur gratuit sur Rêve de Q (${v.region || 'France'}).`).slice(0, 600));
-    let thumb = v.thumbnail || `${siteUrl}/revedeq-banner.png`;
+    let thumb = v.thumbnail || `${siteUrl}/revedeq-og.jpg`;
     if (!thumb.startsWith('http://') && !thumb.startsWith('https://')) {
       thumb = `${siteUrl}${thumb.startsWith('/') ? '' : '/'}${thumb}`;
     }
@@ -6279,7 +6297,8 @@ ${itemsXml}
 </rss>`;
 
   res.set('Content-Type', 'application/rss+xml; charset=utf-8');
-  res.set('Cache-Control', 'public, max-age=1800');
+  res.set('Cache-Control', 'public, max-age=1800, s-maxage=21600, stale-while-revalidate=86400');
+  res.set('Vercel-CDN-Cache-Control', 'public, s-maxage=21600, stale-while-revalidate=86400');
   res.send(rssXml);
 });
 

@@ -1,6 +1,8 @@
-# Large raw video formats (must not be packaged)
+# Large raw video formats (must not be packaged into serverless deploys)
 public/uploads/*.mov
 public/uploads/*.MOV
+public/uploads/*.mp4
+public/uploads/*.MP4
 public/uploads/*.webm
 public/uploads/*.avi
 public/uploads/*.mkv
