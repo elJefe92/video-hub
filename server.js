@@ -5808,28 +5808,64 @@ async function renderSeoPage(req, res) {
           })
           .filter(Boolean);
         const tagsSnippet = videoCatNames.length > 0 ? ` Étiquettes : ${videoCatNames.join(', ')}.` : '';
-        const baseDesc = (video.description || `Regardez "${video.title}" (${video.region || 'France'}) en streaming amateur gratuit sur Rêve de Q.`).trim();
-        description = `${baseDesc}${tagsSnippet}`.substring(0, 160);
+        const cleanedRawDesc = String(video.description || '')
+          .replace(/Bienvenue dans le presse-papiers[^.]*\.?/gi, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const baseDesc = cleanedRawDesc || `Regardez "${video.title}" (${video.region || 'France'}) en streaming amateur gratuit sur Rêve de Q.`;
+        description = `${baseDesc}${tagsSnippet}`.replace(/\s+/g, ' ').trim().substring(0, 160);
         canonical = `${siteUrl}${buildVideoPath(video)}`;
         ogImage = video.thumbnail || ogImage;
 
         const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '789547').trim();
         const embedUrl = video.iframeUrl || (video.bunnyVideoId ? `https://iframe.mediadelivery.net/embed/${libraryId}/${video.bunnyVideoId}?autoplay=false&preload=true` : `${siteUrl}/?video=${encodeURIComponent(video.id)}`);
+        const primaryCatId = (Array.isArray(video.categories) && video.categories[0]) || video.category || '';
+        const primaryCatObj = primaryCatId ? (db.categories || []).find(c => c.id === primaryCatId || c.name === primaryCatId) : null;
+        const breadcrumbItems = [
+          { '@type': 'ListItem', 'position': 1, 'name': 'Accueil', 'item': `${siteUrl}/` }
+        ];
+        if (primaryCatObj && primaryCatObj.id) {
+          breadcrumbItems.push({
+            '@type': 'ListItem',
+            'position': 2,
+            'name': primaryCatObj.name || primaryCatObj.id,
+            'item': `${siteUrl}/categorie/${encodeURIComponent(primaryCatObj.id.toLowerCase().replace(/_/g, '-'))}`
+          });
+        }
+        breadcrumbItems.push({
+          '@type': 'ListItem',
+          'position': breadcrumbItems.length + 1,
+          'name': video.title || 'Vidéo Amateur',
+          'item': canonical
+        });
 
         const videoSchema = {
           '@context': 'https://schema.org',
-          '@type': 'VideoObject',
-          'name': video.title || 'Vidéo Porno Amateur Rêve de Q',
-          'description': video.description || description,
-          'thumbnailUrl': [ogImage],
-          'uploadDate': video.publishedAt || video.createdAt || new Date().toISOString(),
-          'contentUrl': video.videoUrl || canonical,
-          'embedUrl': embedUrl,
-          'isFamilyFriendly': false,
-          'author': {
-            '@type': 'Person',
-            'name': video.authorName || 'Créateur Rêve de Q'
-          }
+          '@graph': [
+            {
+              '@type': 'VideoObject',
+              'name': video.title || 'Vidéo Porno Amateur Rêve de Q',
+              'description': cleanedRawDesc || description,
+              'thumbnailUrl': [ogImage],
+              'uploadDate': video.publishedAt || video.createdAt || new Date().toISOString(),
+              'contentUrl': video.videoUrl || canonical,
+              'embedUrl': embedUrl,
+              'isFamilyFriendly': false,
+              'interactionStatistic': {
+                '@type': 'InteractionCounter',
+                'interactionType': { '@type': 'WatchAction' },
+                'userInteractionCount': Number(video.views) || 1
+              },
+              'author': {
+                '@type': 'Person',
+                'name': video.authorName || 'Créateur Rêve de Q'
+              }
+            },
+            {
+              '@type': 'BreadcrumbList',
+              'itemListElement': breadcrumbItems
+            }
+          ]
         };
         extraSchema = `<script type="application/ld+json">${safeJsonLd(videoSchema)}</script>`;
         ssrH1 = `${video.title || 'Vidéo Porno Amateur'} - Porno Amateur Français (${video.region || 'France'})`;
@@ -6097,6 +6133,10 @@ async function renderSeoPage(req, res) {
     html = html.replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${escapeHtmlServer(description)}">`);
     html = html.replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${escapeHtmlServer(ogImage)}">`);
 
+    if (activeCatObj && ssrVideos.length === 0) {
+      extraSchema = `<meta name="robots" content="noindex, follow">\n${extraSchema || ''}`;
+    }
+
     if (extraSchema) {
       html = html.replace('</head>', `${extraSchema}\n</head>`);
     }
@@ -6130,11 +6170,23 @@ app.get('/sitemap.xml', async (req, res) => {
     { loc: `${siteUrl}/protection-mineurs`, priority: '0.6', changefreq: 'monthly' },
   ];
 
-  const categoryUrls = (db.categories || []).filter(c => !c.isSystem).map(c => ({
-    loc: `${siteUrl}/categorie/${encodeURIComponent((c.id || '').toLowerCase().replace(/_/g, '-'))}`,
-    priority: '0.8',
-    changefreq: 'daily'
-  }));
+  const approvedVidsForSitemap = (db.videos || []).filter(v => v.status === 'approved');
+  const populatedCatIds = new Set();
+  const populatedRegions = new Set();
+  approvedVidsForSitemap.forEach(v => {
+    const vCats = Array.isArray(v.categories) && v.categories.length > 0 ? v.categories : (v.category ? [v.category] : []);
+    vCats.forEach(cid => { if (cid) populatedCatIds.add(String(cid).toLowerCase()); });
+    if (v.region) populatedRegions.add(String(v.region).toLowerCase());
+  });
+
+  // Inclure uniquement les catégories contenant au moins 1 vidéo validée (évite le Thin Content sur Google)
+  const categoryUrls = (db.categories || [])
+    .filter(c => !c.isSystem && c.status !== 'pending' && c.id && populatedCatIds.has(String(c.id).toLowerCase()))
+    .map(c => ({
+      loc: `${siteUrl}/categorie/${encodeURIComponent((c.id || '').toLowerCase().replace(/_/g, '-'))}`,
+      priority: '0.8',
+      changefreq: 'daily'
+    }));
 
   const videoEntries = (db.videos || []).filter(v => v.status === 'approved').slice(0, 5000).map(v => {
     const rawPub = v.publishedAt || v.createdAt;
@@ -6148,7 +6200,12 @@ app.get('/sitemap.xml', async (req, res) => {
     fullThumb = escapeHtmlServer(fullThumb);
 
     const cleanTitle = escapeHtmlServer(v.title || 'Vidéo Porno Amateur Rêve de Q');
-    const cleanDesc = escapeHtmlServer((v.description || v.title || 'Vidéo porno amateur streaming 100% gratuit sur Rêve de Q.').substring(0, 1000));
+    const cleanDescText = String(v.description || v.title || 'Vidéo porno amateur streaming 100% gratuit sur Rêve de Q.')
+      .replace(/Bienvenue dans le presse-papiers[^.]*\.?/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .substring(0, 1000);
+    const cleanDesc = escapeHtmlServer(cleanDescText);
     const pageUrl = `${siteUrl}${buildVideoPath(v)}`;
     const libraryId = (process.env.BUNNY_STREAM_LIBRARY_ID || '789547').trim();
 
