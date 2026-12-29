@@ -4386,7 +4386,6 @@ function renderAdminOnlineVideos(videos) {
         </div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <button class="btn btn-sm ${v.isDailyFeatured ? 'btn-warning' : 'btn-secondary'}" onclick="toggleDailyFeatured('${v.id}')" title="Mettre en avant sur la page d'accueil">${v.isDailyFeatured ? 'Retirer du Jour' : 'Sélection du Jour'}</button>
         <button class="btn btn-sm btn-secondary" onclick="openVideoPlayerModal('${v.id}')">Voir</button>
         <button class="btn btn-sm btn-secondary" onclick="openAdminEditTagsModal('${v.id}')" style="border-color:#3b82f6;color:#3b82f6;font-weight:700;">Modifier les tags</button>
         <button class="btn btn-sm btn-secondary" onclick="openAdminEditModal('${v.id}')">Modifier</button>
