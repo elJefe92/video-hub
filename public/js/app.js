@@ -2077,6 +2077,9 @@ async function openVideoPlayerModal(videoId) {
 
   // Switch to dedicated watch page tab
   switchTab('watch');
+  if (typeof scheduleVideoEngagementPopup === 'function') {
+    scheduleVideoEngagementPopup();
+  }
 
   // Update browser URL to /video/:id/:slug
   const targetPath = buildVideoPath(video);
@@ -6071,6 +6074,7 @@ async function loadAdminUsers() {
     if (statTotalUsersEl) statTotalUsersEl.textContent = totalCount;
 
     filterAndRenderAdminUsers();
+    loadAdminNewsletterSubscribers();
   } catch (err) {
     console.error(err);
   }
@@ -6990,6 +6994,126 @@ async function handleNewsletterSubscribe(e) {
   }
 }
 window.handleNewsletterSubscribe = handleNewsletterSubscribe;
+
+// ==================== ADMIN NEWSLETTER SUBSCRIBERS ====================
+let adminNewsletterSubscribersCache = [];
+
+async function loadAdminNewsletterSubscribers() {
+  if (!AUTH || !AUTH.isAdmin()) return;
+  const listEl = document.getElementById('adminNewsletterList');
+  const countEl = document.getElementById('adminNewsletterCount');
+  if (!listEl) return;
+
+  try {
+    const res = await fetch('/api/admin/newsletter', {
+      headers: { 'Authorization': `Bearer ${AUTH.token}` }
+    });
+    const data = await res.json();
+    const subs = Array.isArray(data.subscribers) ? data.subscribers : [];
+    adminNewsletterSubscribersCache = subs;
+    if (countEl) countEl.textContent = `(${subs.length})`;
+
+    if (subs.length === 0) {
+      listEl.innerHTML = '<p style="color:var(--text-muted);font-size:0.84rem;margin:0;">Aucun abonné newsletter pour le moment.</p>';
+      return;
+    }
+
+    listEl.innerHTML = subs.map(s => {
+      const dateStr = s.createdAt ? new Date(s.createdAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.03);border:1px solid var(--border-color);">
+          <span style="font-size:0.88rem;font-weight:600;color:var(--text-main);">${escapeHtml(s.email || '')}</span>
+          <span style="font-size:0.76rem;color:var(--text-muted);">Inscrit le ${escapeHtml(dateStr)}</span>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    listEl.innerHTML = '<p style="color:#ef4444;font-size:0.84rem;margin:0;">Impossible de charger la liste des abonnés.</p>';
+  }
+}
+window.loadAdminNewsletterSubscribers = loadAdminNewsletterSubscribers;
+
+function copyAdminNewsletterEmails() {
+  if (!adminNewsletterSubscribersCache.length) {
+    showToast('Aucun e-mail à copier.');
+    return;
+  }
+  const text = adminNewsletterSubscribersCache.map(s => s.email).filter(Boolean).join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(`${adminNewsletterSubscribersCache.length} e-mail(s) copié(s) !`)).catch(() => showToast('Copie impossible.'));
+  }
+}
+window.copyAdminNewsletterEmails = copyAdminNewsletterEmails;
+
+// ==================== VIDEO ENGAGEMENT POPUP (NOTE /5, COMMENTAIRE, PARTAGE) ====================
+let videoEngagementPopupTimer = null;
+
+function scheduleVideoEngagementPopup() {
+  if (videoEngagementPopupTimer) {
+    clearTimeout(videoEngagementPopupTimer);
+    videoEngagementPopupTimer = null;
+  }
+  try {
+    if (sessionStorage.getItem('rdq_video_engage_shown') === '1') return;
+    if (!localStorage.getItem('rdq_age_verified')) return;
+  } catch (e) {}
+
+  videoEngagementPopupTimer = setTimeout(() => {
+    const watchTab = document.getElementById('tab-watch');
+    const newsletterModal = document.getElementById('newsletterPopupModal');
+    const ageGate = document.getElementById('ageGateOverlay');
+    if (!watchTab || !watchTab.classList.contains('active')) return;
+    if (newsletterModal && !newsletterModal.classList.contains('hidden')) return;
+    if (ageGate && !ageGate.classList.contains('hidden')) return;
+    openVideoEngagementPopup();
+  }, 2500);
+}
+window.scheduleVideoEngagementPopup = scheduleVideoEngagementPopup;
+
+function openVideoEngagementPopup() {
+  const modal = document.getElementById('videoEngagementPopupModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  try {
+    sessionStorage.setItem('rdq_video_engage_shown', '1');
+  } catch (e) {}
+}
+window.openVideoEngagementPopup = openVideoEngagementPopup;
+
+function dismissVideoEngagementPopup(e) {
+  if (e && e.target && e.target !== e.currentTarget) return;
+  const modal = document.getElementById('videoEngagementPopupModal');
+  if (modal) modal.classList.add('hidden');
+}
+window.dismissVideoEngagementPopup = dismissVideoEngagementPopup;
+
+function rateFromEngagementPopup(stars) {
+  dismissVideoEngagementPopup();
+  if (typeof rateCurrentVideo === 'function') {
+    rateCurrentVideo(stars);
+  }
+}
+window.rateFromEngagementPopup = rateFromEngagementPopup;
+
+function focusCommentFromEngagementPopup() {
+  dismissVideoEngagementPopup();
+  const commentInput = document.getElementById('commentInput') || document.getElementById('videoCommentsSection');
+  if (commentInput) {
+    commentInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (typeof commentInput.focus === 'function') {
+      setTimeout(() => commentInput.focus(), 350);
+    }
+  }
+}
+window.focusCommentFromEngagementPopup = focusCommentFromEngagementPopup;
+
+function shareFromEngagementPopup() {
+  dismissVideoEngagementPopup();
+  if (typeof shareCurrentVideo === 'function') {
+    shareCurrentVideo();
+  }
+}
+window.shareFromEngagementPopup = shareFromEngagementPopup;
 
 // ==================== CONTACT FORM HANDLERS ====================
 function openContactModal() {

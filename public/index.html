@@ -1531,6 +1531,20 @@
             <div id="adminUsersList" class="admin-users-grid">
               <!-- Dynamically populated users list -->
             </div>
+
+            <!-- Liste des abonnés aux alertes vidéo (Newsletter) -->
+            <div id="adminNewsletterSubscribersSection" style="margin-top:28px;padding:18px 20px;border-radius:14px;background:var(--bg-card);border:1px solid var(--border-color);">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+                <div>
+                  <h4 style="margin:0 0 4px 0;font-size:1rem;color:var(--text-main);">Abonnés aux Alertes Vidéo (Pop-up Newsletter) <span id="adminNewsletterCount" style="font-size:0.82rem;color:var(--primary);font-weight:700;">(0)</span></h4>
+                  <p style="margin:0;font-size:0.8rem;color:var(--text-muted);">Adresses inscrites via le pop-up « Ne manque aucune nouvelle vidéo ».</p>
+                </div>
+                <button type="button" class="btn btn-sm btn-secondary" onclick="copyAdminNewsletterEmails()">Copier les e-mails</button>
+              </div>
+              <div id="adminNewsletterList" style="display:flex;flex-direction:column;gap:8px;">
+                <p style="color:var(--text-muted);font-size:0.84rem;margin:0;">Chargement des abonnés...</p>
+              </div>
+            </div>
           </div>
 
           <!-- Section 4 : Journal d'Audit / Logs -->
@@ -3322,7 +3336,7 @@
   <script src="/js/auth.js?v=8.17"></script>
   <script src="/js/upload.js?v=8.16"></script>
   <script src="/js/vip.js?v=8.16"></script>
-  <script src="/js/app.js?v=8.24"></script>
+  <script src="/js/app.js?v=8.25"></script>
   <!-- DELETE ACCOUNT MODAL -->
   <div id="deleteAccountModal" class="modal-overlay hidden" onclick="closeDeleteAccountModal(event)">
     <div class="modal-card" onclick="event.stopPropagation()" style="max-width:420px;position:relative;">
@@ -3560,6 +3574,40 @@
       <p style="font-size:0.72rem;color:var(--text-muted);text-align:center;margin:10px 0 0;">
         Zéro spam. Désabonnement en 1 clic à tout moment.
       </p>
+    </div>
+  </div>
+
+  <!-- POPUP ENGAGEMENT VIDÉO (NOTE /5, COMMENTAIRE, PARTAGE) -->
+  <div id="videoEngagementPopupModal" class="modal-overlay hidden" onclick="dismissVideoEngagementPopup(event)" role="dialog" aria-modal="true" aria-labelledby="videoEngagementPopupTitle">
+    <div class="modal-card newsletter-modal-card" onclick="event.stopPropagation()">
+      <button type="button" class="modal-close-btn" onclick="dismissVideoEngagementPopup()" title="Fermer" aria-label="Fermer"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      <div class="modal-header-box" style="margin-bottom:14px;">
+        <h3 id="videoEngagementPopupTitle" style="margin-bottom:8px;">Soutenez la communauté</h3>
+        <p style="font-size:0.86rem;line-height:1.5;color:var(--text-muted);margin:0;">
+          Si cette vidéo vous plaît, pensez à lui mettre une <strong>note sur 5</strong>, laisser un <strong>commentaire</strong> ou <strong>partager le lien</strong> autour de vous : ça encourage les créateurs et ça nous aide énormément.
+        </p>
+      </div>
+      <div style="margin-bottom:14px;text-align:center;">
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:6px;">Noter cette vidéo en 1 clic :</div>
+        <div id="engagementPopupStars" style="display:inline-flex;gap:8px;align-items:center;justify-content:center;">
+          <button type="button" onclick="rateFromEngagementPopup(1)" title="Noter 1/5" style="background:rgba(255,255,255,0.06);border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;color:#fbbf24;font-size:1.15rem;cursor:pointer;">★</button>
+          <button type="button" onclick="rateFromEngagementPopup(2)" title="Noter 2/5" style="background:rgba(255,255,255,0.06);border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;color:#fbbf24;font-size:1.15rem;cursor:pointer;">★</button>
+          <button type="button" onclick="rateFromEngagementPopup(3)" title="Noter 3/5" style="background:rgba(255,255,255,0.06);border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;color:#fbbf24;font-size:1.15rem;cursor:pointer;">★</button>
+          <button type="button" onclick="rateFromEngagementPopup(4)" title="Noter 4/5" style="background:rgba(255,255,255,0.06);border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;color:#fbbf24;font-size:1.15rem;cursor:pointer;">★</button>
+          <button type="button" onclick="rateFromEngagementPopup(5)" title="Noter 5/5" style="background:rgba(255,255,255,0.06);border:1px solid var(--border-color);border-radius:8px;padding:6px 10px;color:#fbbf24;font-size:1.15rem;cursor:pointer;">★</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn btn-primary btn-block" onclick="focusCommentFromEngagementPopup()">
+          Laisser un commentaire
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" onclick="shareFromEngagementPopup()">
+          Partager cette vidéo
+        </button>
+        <button type="button" class="btn btn-secondary btn-block" onclick="dismissVideoEngagementPopup()" style="font-size:0.82rem;opacity:0.8;">
+          Continuer à regarder
+        </button>
+      </div>
     </div>
   </div>
 
